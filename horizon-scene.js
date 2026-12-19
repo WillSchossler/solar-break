@@ -82,14 +82,35 @@ function buildLandscape(world) {
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));
     geo.setIndex(indices);
-    const mountain=new T.Mesh(geo,new T.MeshBasicMaterial({
-      color:[0x56265e,0x301747,0x150f32][layer],side:T.DoubleSide,
-      polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1
-    }));
-    const edges=new T.LineSegments(new T.WireframeGeometry(geo),
-      new T.LineBasicMaterial({color:layer===2?0x8c62ff:0xff74db,transparent:true}));
-    ridges.push(edges);
-    world.add(mountain,edges);
+    // Shade the edges inside each opaque triangle, in pixel units per eye.
+    const faces=geo.toNonIndexed();
+    const bary=new Float32Array(indices.length*3);
+    for(let i=0;i<indices.length;i++)bary[i*3+i%3]=1;
+    faces.setAttribute("bary",new T.BufferAttribute(bary,3));
+    const intensity={value:.34};
+    ridges.push(intensity);
+    world.add(new T.Mesh(faces,new T.ShaderMaterial({
+      side:T.DoubleSide,
+      uniforms:{intensity,baseColor:{value:new T.Color([0x56265e,0x301747,0x150f32][layer])},
+        neon:{value:new T.Color(layer===2?0x8c62ff:0xff74db)}},
+      vertexShader:`
+        attribute vec3 bary;
+        varying vec3 coords;
+        void main(){
+          coords=bary;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec3 coords;
+        uniform vec3 baseColor,neon;
+        uniform float intensity;
+        void main(){
+          vec3 d=coords/max(fwidth(coords),vec3(.000001));
+          float edge=1.-smoothstep(.15,1.05,min(d.x,min(d.y,d.z)));
+          gl_FragColor=vec4(mix(baseColor,neon,intensity*edge),1.);
+          #include <colorspace_fragment>
+        }`
+    })));
   }
   const coords=[];
   for(let i=0;i<3600;i++){
@@ -128,7 +149,7 @@ function buildLandscape(world) {
     uniforms.bass.value=low;
     uniforms.high.value=treble;
     uniforms.combo.value=combo;
-    for(const ridge of ridges)ridge.material.opacity=.34+mid*.28+combo*.18;
+    for(const ridge of ridges)ridge.value=.34+mid*.28+combo*.18;
     dust.visible=options.fx;
     dust.rotation.y=time*.009;
     dust.position.y=.25*Math.sin(time*.33);

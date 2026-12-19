@@ -93,7 +93,23 @@ async function runHorizon(preview){
   frame.renderOrder=1;
   frame.position.z=.0001;
   panel.add(frame);
-  const settings={distance:2.5,width:3.6,height:-.3,opacity:70,response:55,quality:1,vibration:25};
+  const settings={distance:2.5,width:3.6,height:-.3,opacity:70,response:55,quality:1,vibration:25,panelFPS:0,refresh:0};
+  const caps=[0,30,36,40,45,60,72,80,90,120];
+  let rates=[],initialRate,ratePending=false,rateError=false,nextDraw=0;
+  async function changeRate(value){
+    if(ratePending)return;
+    ratePending=true;
+    rateError=false;
+    try{
+      await session.updateTargetFrameRate(value||initialRate);
+      settings.refresh=value;
+      if(!ended)saveSettings();
+    }catch{rateError=true}
+    finally{ratePending=false}
+  }
+  function saveSettings(){
+    try{localStorage.setItem("solar-horizon",JSON.stringify(settings))}catch{}
+  }
   try{
     const saved=JSON.parse(localStorage.getItem("solar-horizon"));
     for(const key in settings) if(Number.isFinite(saved?.[key])) settings[key]=saved[key];
@@ -105,15 +121,25 @@ async function runHorizon(preview){
     ["Música • reação","response",0,100,5,"%"],["Qualidade","quality",0,2,1,""]
   ];
   function adjust(key,delta){
-    const [,name,min,max,step]=controls[key];
+    const [,name,min,max,step,,choices]=controls[key];
+    if(choices){
+      const next=choices[clamp(choices.indexOf(settings[name])+delta,0,choices.length-1)];
+      if(name==="refresh"){changeRate(next);return}
+      settings[name]=next;
+      nextDraw=0;
+      saveSettings();
+      return;
+    }
     const ticks=Math.round(settings[name]/step)+delta;
     settings[name]=clamp(Math.round(ticks*step*10)/10,min,max);
     if(delta && name==="vibration")pulse(.8);
     panel.scale.setScalar(settings.width);
     panel.position.set(0,settings.height,-settings.distance);
-    if(delta)try{localStorage.setItem("solar-horizon",JSON.stringify(settings))}catch{}
+    if(delta)saveSettings();
   }
   controls.forEach((_,i)=>adjust(i,0));
+  if(!caps.includes(settings.panelFPS))settings.panelFPS=0;
+  controls.push(["FPS do painel","panelFPS",0,120,1,"",caps]);
   let center=true, hidden=false, tuning=false, indexVR=0, lastState="", ended=false;
   let panelKey="", frameCount=0, startupTimer;
   let axis=0, previous=0, nav=0, haptic, volumeTime=0;
@@ -185,7 +211,10 @@ async function runHorizon(preview){
   function items(){
     if(tuning)return [...controls.map(([title,key,,,step,unit],i)=>{
       const v=settings[key];
-      const value=key==="quality"?["Econômico","Alto","Ultra"][v]:v.toFixed(step<1?1:0)+unit;
+      const value=key==="quality"?["Econômico","Alto","Ultra"][v]:
+        key==="panelFPS"?(v||"Auto"):
+        key==="refresh"?(ratePending?"Aplicando…":(v?v+" Hz":"Auto")+(rateError?" · recusado":"")):
+        v.toFixed(step<1?1:0)+unit;
       return [title+"   ‹ "+value+" ›",()=>adjust(i,1)];
     }),["Voltar",back]];
     const list=[];
@@ -231,8 +260,8 @@ async function runHorizon(preview){
     label(title.toUpperCase(),640,101,53,"#ff94cc");
     label(tuning?"←  AJUSTAR  →":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff");
     list.forEach(([name],i)=>{
-      const y=tuning?159+i*56:182+i*59;
-      if(indexVR===i)box(385,y,510,51,"#38285e",12,"#65ffff");
+      const y=tuning?154+i*46:182+i*59;
+      if(indexVR===i)box(385,y,510,tuning?44:51,"#38285e",12,"#65ffff");
       const item=tuning && controls[i];
       const slider=item && item[5]==="%";
       label(name,640,y+(slider?26:34),slider?22:25,indexVR===i?"#91ffff":"#e6dfff");
@@ -244,7 +273,7 @@ async function runHorizon(preview){
       }
     });
     label("↑ ↓  Escolher    •    A / Enter  Confirmar    •    B / P  Pausa",640,632,18);
-    label("X / R  Centralizar    •    Y / C  Contemplar    •    ← →  Música em contemplação",640,666,16,"#d2bffb");
+    label("X / LT / F  Laser    •    Select / L3 (Quest) / R  Centralizar    •    Y / C  Contemplar",640,666,16,"#d2bffb");
   }
   const buttons=new WeakMap();
   function poll(now){
@@ -265,8 +294,8 @@ async function runHorizon(preview){
         else if(Math.abs(x)>.6)direction=x<0?"left":"right";
       }
       const old=buttons.get(pad)||[];
-      const mapping=xr?(hand==="left"?{0:"shot",4:"center",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
-        {0:"ok",1:"pause",2:"center",3:"hide",6:"shot",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"};
+      const mapping=xr?(hand==="left"?{0:"shot",3:"center",4:"shot",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
+        {0:"ok",1:"pause",2:"shot",3:"hide",6:"shot",7:"ok",8:"center",9:"pause",12:"up",13:"down",14:"left",15:"right"};
       const pressed=pad.buttons.map(b=>b.pressed);
       buttons.set(pad,pressed);
       for(const [k,v] of Object.entries(mapping)){
@@ -330,9 +359,21 @@ async function runHorizon(preview){
   function updatePanel(now){
     if(hidden){ last=now; return }
     const key=[state,indexVR,tuning,settings.width,settings.distance,settings.height,
-      settings.opacity,settings.vibration,settings.response,settings.quality].join("/");
+      settings.opacity,settings.vibration,settings.response,settings.quality,settings.panelFPS,
+      settings.refresh,ratePending,rateError].join("/");
     if(!active() && key===panelKey){last=now;return}
-    tick(now);
+    // Only throttle the 2D texture. Continue physics and stereo tracking every frame.
+    if(active() && settings.panelFPS){
+      const period=1000/settings.panelFPS;
+      if(key===panelKey && now+.5<nextDraw){
+        tick(now,false);
+        if(active())return;
+        draw(now);
+      }else{
+        nextDraw=(key!==panelKey || now-nextDraw>=period?now:nextDraw)+period;
+        tick(now);
+      }
+    }else tick(now);
     overlay();
     boardContext.clearRect(0,0,W,H);
     boardContext.drawImage(canvas,0,0,W,H);
@@ -447,6 +488,13 @@ async function runHorizon(preview){
       target.isXRRenderTarget=true;
       renderer.autoClear=false;
       vrStage("05-camada-"+session.visibilityState);
+      initialRate=session.frameRate;
+      rates=Array.from(session.supportedFrameRates||[]).sort((a,b)=>a-b);
+      if(session.updateTargetFrameRate && rates.length>1 && rates.includes(initialRate)){
+        controls.push(["Visor","refresh",0,0,1,"",[0,...rates]]);
+        if(!rates.includes(settings.refresh))settings.refresh=0;
+        if(settings.refresh && settings.refresh!==initialRate)changeRate(settings.refresh);
+      }
     }else{
       renderer.domElement.id="preview";
       document.body.append(renderer.domElement);
