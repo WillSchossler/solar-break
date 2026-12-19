@@ -116,6 +116,8 @@ function unlock() {
 for (const type of ["keydown", "pointerdown"])
   window.addEventListener(type, unlock, { capture: true });
 function beep(freq, end = 2 * freq, duration = 0.09, type = "sine") {
+  if (window.horizon && (freq === 310 || freq === 1100 || freq === 530 || freq === 880))
+    horizon.pulse(freq === 880 ? 0.65 : 0.2);
   if (!audio || options.muted) return;
   const o = audio.createOscillator(),
     gain = audio.createGain(),

@@ -1,0 +1,339 @@
+// Load WebGL resources only when entering Horizon.
+let loadingVR, analyser, spectrum;
+function loadVR(){
+  if (!loadingVR) loadingVR = new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="vendor/three.min.js";
+    script.onload=resolve;
+    script.onerror=reject;
+    document.head.append(script);
+  });
+  return loadingVR;
+}
+function connectMusic(){
+  if (!audio || analyser) return;
+  const source=audio.createMediaElementSource(music);
+  source.connect(audio.destination);
+  analyser=audio.createAnalyser();
+  analyser.fftSize=2048;
+  analyser.smoothingTimeConstant=.84;
+  source.connect(analyser);
+  spectrum=new Uint8Array(analyser.frequencyBinCount);
+}
+function vrMessage(message){
+  $("vrStatus").hidden=false;
+  $("vrStatus").textContent=message;
+}
+async function enterHorizon(preview=false){
+  if(window.horizon || $("vr").disabled) return;
+  $("vr").disabled=true;
+  let session;
+  try {
+    unlock();
+    if(!preview){
+      if(!navigator.xr) throw Error("WebXR indisponível");
+      session=await navigator.xr.requestSession("immersive-vr");
+    }
+    await loadVR();
+    connectMusic();
+    await runHorizon(session);
+  }catch(error){
+    if(session) await session.end().catch(()=>{});
+    vrMessage("VR indisponível ("+error.name+"). Conecte o Quest pelo Virtual Desktop, confira o OpenXR e abra Solar Break VR.bat no Brave.");
+  }finally{
+    $("vr").disabled=false;
+  }
+}
+$("vr").onclick=()=>enterHorizon();
+$("vr").onpointerenter=()=>loadVR().catch(()=>{loadingVR=null});
+if(location.hash==="#preview") enterHorizon(true);
+
+async function runHorizon(session){
+  const T=THREE;
+  const renderer=new T.WebGLRenderer({antialias:true,alpha:false});
+  const camera=new T.PerspectiveCamera(78,1,.03,180);
+  const scene=new T.Scene(), world=new T.Group();
+  scene.add(world);
+  const landscape=buildLandscape(world);
+  const panel=new T.Group();
+  world.add(panel);
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.generateMipmaps=false;
+  texture.minFilter=T.LinearFilter;
+  const screen=new T.Mesh(new T.PlaneGeometry(1,9/16),
+    new T.MeshBasicMaterial({map:texture,transparent:true,side:T.DoubleSide}));
+  panel.add(screen);
+  const frame=new T.LineSegments(new T.EdgesGeometry(screen.geometry),
+    new T.LineBasicMaterial({color:0x80ebff}));
+  panel.add(frame);
+  const settings={distance:2.5,width:3.6,height:-.3,opacity:72,response:55,quality:1};
+  try{
+    const saved=JSON.parse(localStorage.getItem("solar-horizon"));
+    for(const key in settings) if(Number.isFinite(saved?.[key])) settings[key]=saved[key];
+  }catch{}
+  const controls=[
+    ["Largura","width",2,5,.2," m"],["Distância","distance",1.6,5,.1," m"],
+    ["Altura","height",-1,1,.1," m"],["Opacidade","opacity",45,95,5,"%"],
+    ["Música • reação","response",0,100,5,"%"],["Qualidade","quality",0,2,1,""]
+  ];
+  function adjust(key,delta){
+    const [,name,min,max,step]=controls[key];
+    settings[name]=clamp(Math.round((settings[name]+step*delta)*10)/10,min,max);
+    panel.scale.setScalar(settings.width);
+    panel.position.set(0,settings.height,-settings.distance);
+    if(delta)try{localStorage.setItem("solar-horizon",JSON.stringify(settings))}catch{}
+  }
+  controls.forEach((_,i)=>adjust(i,0));
+  let center=true, hidden=false, tuning=false, indexVR=0, lastState="", ended=false;
+  let axis=0, previous=0, nav=0, haptic, volumeTime=0;
+  const levels=[0,0,0];
+  const sparks=[];
+  const shardShape=new T.OctahedronGeometry(.004);
+  const fragments=new T.InstancedMesh(shardShape,new T.MeshBasicMaterial(),360);
+  fragments.count=0;
+  fragments.frustumCulled=false;
+  panel.add(fragments);
+  const transform=new T.Object3D();
+  function burst(x,y,color,count){
+    if(!options.fx)return;
+    for(let i=0;i<count && sparks.length<[75,190,360][settings.quality];i++){
+      sparks.push({x:x/W-.5,y:(H/2-y)/W,z:.002,
+        vx:(Math.random()-.5)*.29,vy:Math.random()*.27-.08,
+        vz:.04+Math.random()*.2,t:.35+Math.random()*.46,color});
+    }
+  }
+  function animateSparks(dt){
+    if(!active())return;
+    let n=0;
+    for(const s of sparks){
+      s.t-=dt;
+      if(s.t<=0)continue;
+      s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;s.vy-=dt*.34;
+      transform.position.set(s.x,s.y,s.z);
+      transform.rotation.set(s.t*5,s.t*7,s.x*12);
+      transform.scale.set(s.t,s.t*1.9,s.t);
+      transform.updateMatrix();
+      fragments.setMatrixAt(n,transform.matrix);
+      fragments.setColorAt(n,new T.Color(s.color));
+      sparks[n++]=s;
+    }
+    sparks.length=fragments.count=n;
+    fragments.instanceMatrix.needsUpdate=true;
+    if(fragments.instanceColor)fragments.instanceColor.needsUpdate=true;
+  }
+  function pulse(strength){
+    if(!haptic)return;
+    try{
+      const effect=haptic.pulse ? haptic.pulse(strength,42) :
+        haptic.playEffect?.("dual-rumble",{duration:42,strongMagnitude:strength,weakMagnitude:strength});
+      effect?.catch(()=>{});
+    }catch{}
+  }
+  function contemplate(){
+    if(active()) dialog("pause");
+    hidden=!hidden;
+    panel.visible=!hidden;
+    if(hidden && url && music.paused)playMusic();
+  }
+  function back(){
+    if(hidden)contemplate();
+    else if(tuning){tuning=false;indexVR=0}
+    else if(active())dialog("pause");
+    else if(state==="pause")resume();
+    else if(state==="menu")exitVR();
+    else menu();
+  }
+  function exitVR(){
+    if(session)session.end().catch(cleanup);
+    else cleanup();
+  }
+  function items(){
+    if(tuning)return [...controls.map(([title,key,,,step,unit],i)=>{
+      const v=settings[key];
+      const value=key==="quality"?["Econômico","Alto","Ultra"][v]:v.toFixed(step<1?1:0)+unit;
+      return [title+"   ‹ "+value+" ›",()=>adjust(i,1)];
+    }),["Voltar",back]];
+    const list=[];
+    if(state==="menu")list.push(["Clássico",()=>start(false)],["Infinito",()=>start(true)]);
+    else {
+      if(state==="pause"||state==="next")list.push([state==="pause"?"Continuar":"Próxima fase",()=>$("resume").click()]);
+      list.push(["Reiniciar",()=>start(infinite)],["Menu principal",menu]);
+    }
+    list.push(["Contemplar ambiente",contemplate],["Ajustar painel e efeitos",()=>{tuning=true;indexVR=0}],
+      ["Sair do VR",exitVR]);
+    return list;
+  }
+  function action(command){
+    if(command==="center"){center=true;return}
+    if(command==="pause"){back();return}
+    if(command==="hide"){contemplate();return}
+    if(hidden){
+      if(command==="left"||command==="right")changeTrack(command==="left"?-1:1);
+      if(command==="ok")contemplate();
+      return;
+    }
+    if(active()){
+      if(command==="ok")launch();
+      if(command==="shot")fire();
+      return;
+    }
+    const list=items();
+    if(command==="up"||command==="down")indexVR=(indexVR+list.length+(command==="up"?-1:1))%list.length;
+    if(tuning && indexVR<controls.length && ["left","right"].includes(command))adjust(indexVR,command==="left"?-1:1);
+    if(command==="ok")list[indexVR]?.[1]();
+  }
+  function overlay(){
+    if(active()||hidden)return;
+    const list=items();
+    const title=tuning?"HORIZON":state==="menu"?"SOLAR BREAK":$("title").textContent;
+    box(295,25,690,670,"#090722ea",24,"#9471f5");
+    label(title.toUpperCase(),640,101,53,"#ff94cc");
+    label(tuning?"←  AJUSTAR  →":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff");
+    list.forEach(([name],i)=>{
+      const y=182+i*59;
+      if(indexVR===i)box(385,y,510,51,"#38285e",12,"#65ffff");
+      label(name,640,y+34,25,indexVR===i?"#91ffff":"#e6dfff");
+    });
+    label("↑ ↓  Escolher    •    A / Enter  Confirmar    •    B / P  Pausa",640,632,18);
+    label("X / R  Centralizar    •    Y / C  Contemplar    •    ← →  Música em contemplação",640,666,16,"#d2bffb");
+  }
+  const buttons=new WeakMap();
+  function poll(now){
+    axis=0;
+    let direction="";
+    function readPad(pad,hand){
+      if(!pad)return;
+      const xr=!!hand;
+      const offset=xr && pad.axes.length>=4?2:0;
+      const x=pad.axes[offset]||0,y=pad.axes[offset+1]||0;
+      if(Math.abs(x)>.16 && active()){
+        const value=Math.sign(x)*(Math.abs(x)-.16)/.84;
+        if(Math.abs(value)>Math.abs(axis))axis=value;
+        haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
+      }
+      if(!active()||hidden){
+        if(Math.abs(y)>.6)direction=y<0?"up":"down";
+        else if(Math.abs(x)>.6)direction=x<0?"left":"right";
+      }
+      const old=buttons.get(pad)||[];
+      const mapping=xr?(hand==="left"?{0:"shot",4:"center",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
+        {0:"ok",1:"pause",2:"center",3:"hide",6:"shot",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"};
+      const pressed=pad.buttons.map(b=>b.pressed);
+      buttons.set(pad,pressed);
+      for(const [k,v] of Object.entries(mapping)){
+        if(pressed[k]&&!old[k]){
+          haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
+          action(v);
+        }
+      }
+    }
+    for(const pad of navigator.getGamepads?.()||[])if(pad?.mapping==="standard")readPad(pad);
+    for(const source of session?.inputSources||[])readPad(source.gamepad,source.handedness);
+    if(!direction)nav=0;
+    else if(now>=nav){action(direction);nav=now+245}
+  }
+  const events=new AbortController();
+  const listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:events.signal});
+  listen("keydown",e=>{
+    const command={KeyR:"center",KeyP:"pause",Escape:"pause",KeyC:"hide",Enter:"ok",
+      Space:"ok",KeyF:"shot",ArrowUp:"up",ArrowDown:"down",
+      ArrowLeft:"left",ArrowRight:"right"}[e.code];
+    if(!command || (active() && ["left","right"].includes(command)))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(!e.repeat)action(command);
+  });
+  listen("mousemove",e=>{
+    if(!active()||axis||keyboardDirection())return;
+    const rect=canvas.getBoundingClientRect();
+    paddle.target=clamp((e.clientX-rect.left)*W/rect.width,0,W);
+    if(!options.smoothing)positionPaddle(paddle.target);
+  });
+  listen("mousedown",e=>{
+    e.preventDefault();
+    action(e.button===2?"shot":"ok");
+  });
+  listen("click",e=>{
+    if(e.isTrusted){e.preventDefault();e.stopImmediatePropagation()}
+  });
+  listen("wheel",e=>action(e.deltaY>0?"down":"up"));
+  listen("contextmenu",e=>e.preventDefault());
+  function cleanup(){
+    if(ended)return;
+    ended=true;
+    events.abort();
+    renderer.setAnimationLoop(null);
+    renderer.domElement.remove();
+    scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});
+    fragments.dispose();
+    texture.dispose();
+    renderer.dispose();
+    window.horizon=null;
+    keys.clear();
+    if(active())dialog("pause");
+    last=performance.now();accumulator=0;
+    draw(last);
+  }
+  window.horizon={burst,pulse,get axis(){return axis},get opacity(){return settings.opacity/100}};
+  function loop(now,xrFrame){
+    if(ended || (session && !xrFrame))return;
+    const dt=clamp((now-previous)/1000,0,.05);
+    previous=now;
+    poll(now);
+    if(ended)return;
+    if(center){
+      const pose=xrFrame?.getViewerPose(renderer.xr.getReferenceSpace());
+      if(pose || !session){
+        if(pose){
+          world.position.copy(pose.transform.position);
+          world.quaternion.copy(pose.transform.orientation);
+        }
+        center=false;
+      }
+    }
+    if(state!==lastState){
+      indexVR=0;tuning=false;lastState=state;
+      if(state==="ready"||state==="menu")sparks.length=fragments.count=0;
+    }
+    if(!hidden)tick(now);
+    else last=now;
+    overlay();
+    texture.needsUpdate=!hidden;
+    animateSparks(dt);
+    if(now-volumeTime>=33){
+      volumeTime=now;
+      const gain=options.fx && analyser && !music.paused && !options.muted?settings.response/100:0;
+      if(gain)analyser.getByteFrequencyData(spectrum);
+      const bands=[1,10,90,420];
+      for(let i=0;i<3;i++){
+        let sum=0;
+        if(gain)for(let j=bands[i];j<bands[i+1];j++)sum+=spectrum[j];
+        levels[i]+=(gain*sum/(255*(bands[i+1]-bands[i]))-levels[i])*.34;
+      }
+    }
+    const combo=options.fx && active()?Math.max(0,...balls.map(b=>multiplier(b.chain)-1))/4:0;
+    landscape(now/1000,...levels,settings.quality,combo);
+    renderer.render(scene,camera);
+  }
+  try{
+    if(session){
+      renderer.xr.enabled=true;
+      renderer.xr.setReferenceSpaceType("local");
+      renderer.xr.addEventListener("sessionend",cleanup);
+      session.addEventListener("visibilitychange",()=>{
+        if(session.visibilityState!=="visible" && active())dialog("pause");
+      });
+      await renderer.xr.setSession(session);
+    }else{
+      renderer.domElement.id="preview";
+      document.body.append(renderer.domElement);
+      function size(){
+        camera.aspect=innerWidth/innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth,innerHeight);
+      }
+      size();listen("resize",size);
+    }
+    renderer.setAnimationLoop(loop);
+  }catch(error){cleanup();throw error}
+}

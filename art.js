@@ -191,8 +191,11 @@ function draw(time) {
   background(home);
   const scale = canvas.width / W;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.drawImage(sky, 0, 0, W, H);
-  if (options.fx)
+  if (window.horizon) {
+    ctx.clearRect(0, 0, W, H);
+    box(0, 0, W, H, "rgba(6,5,30," + horizon.opacity + ")", 0);
+  } else ctx.drawImage(sky, 0, 0, W, H);
+  if (options.fx && !window.horizon)
     for (const [x, y, r, t] of stars) {
       if (home && (y > 490 || Math.hypot(x - 640, y - 291) < 229)) continue;
       ctx.globalAlpha = 0.5 + 0.48 * Math.sin(time * 0.002 + t);
@@ -312,7 +315,7 @@ let last = 0,
   accumulator = 0,
   frames = 0,
   stamp = 0;
-function frame(now) {
+function tick(now) {
   const elapsed = clamp((now - last) / 1000, 0, 0.05);
   last = now;
   if (active()) {
@@ -354,6 +357,9 @@ function frame(now) {
         (remaining || 0) +
         " blocos";
   }
+}
+function frame(now) {
+  if (!window.horizon) tick(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -41,6 +41,9 @@ section {
   justify-items: center;
   padding-top: 4cqw;
 }
+#vr { color: #87ffff; border-color: #67eaff88; }
+#vrStatus { max-width: 65cqw; font-size: 1.15cqw; background: #080621ed; padding: .5cqw; }
+#preview { position: fixed; z-index: 10; background: black; }
 .logo {
   transform: skew(-12deg);
   margin-bottom: 4.6cqw;

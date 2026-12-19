@@ -255,6 +255,7 @@ function grant(i) {
   beep(530, 1600, 0.3, "triangle");
 }
 function burst(x, y, color, count = 10) {
+  window.horizon?.burst(x, y, color, count);
   if (!options.fx) return;
   for (let i = 0; i < count && particles.length < 350; i++) {
     particles.push({
@@ -382,7 +383,7 @@ function keyboardDirection() {
     Number(keys.has("ArrowLeft") || keys.has("KeyA"));
 }
 function step(dt) {
-  const direction = keyboardDirection();
+  const direction = keyboardDirection() || window.horizon?.axis || 0;
   paddle.w = 174 * (1 + 0.2 * ranks[0]);
   if (direction) paddle.target = paddle.x + direction * 850 * dt;
   paddle.target = clamp(paddle.target, paddle.w / 2, W - paddle.w / 2);
@@ -451,6 +452,7 @@ function step(dt) {
   });
 }
 canvas.onpointermove = (e) => {
+  if (window.horizon) return;
   if (!active() || keyboardDirection()) return;
   const rect = canvas.getBoundingClientRect();
   paddle.target = ((e.clientX - rect.left) * W) / rect.width;
@@ -458,6 +460,7 @@ canvas.onpointermove = (e) => {
 };
 canvas.oncontextmenu = (e) => e.preventDefault();
 canvas.onpointerdown = (e) => {
+  if (window.horizon) return;
   if (e.button === 0) launch();
   if (e.button === 2) fire();
 };
