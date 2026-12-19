@@ -1,14 +1,9 @@
-// Load WebGL resources only when entering Horizon.
-let loadingVR, analyser, spectrum;
-function loadVR(){
-  if (!loadingVR) loadingVR = new Promise((resolve,reject)=>{
-    const script=document.createElement("script");
-    script.src="vendor/three.min.js";
-    script.onload=resolve;
-    script.onerror=reject;
-    document.head.append(script);
-  });
-  return loadingVR;
+let analyser, spectrum;
+function vrStage(stage){
+  console.info("Horizon",stage);
+  // The launcher's request log remains visible even if the tab stops responding.
+  if(location.hostname==="127.0.0.1")
+    fetch("/index.html?VR="+encodeURIComponent(stage),{method:"HEAD",cache:"no-store"}).catch(()=>{});
 }
 function connectMusic(){
   if (!audio || analyser) return;
@@ -27,37 +22,46 @@ function vrMessage(message){
 async function enterHorizon(preview=false){
   if(window.horizon || $("vr").disabled) return;
   $("vr").disabled=true;
-  let session;
   try {
     unlock();
-    if(!preview){
-      if(!navigator.xr) throw Error("WebXR indisponível");
-      session=await navigator.xr.requestSession("immersive-vr");
-    }
-    await loadVR();
+    if(!preview && !navigator.xr) throw Error("WebXR indisponível");
+    $("vrStatus").hidden=true;
+    vrStage("01-WebGL");
     connectMusic();
-    await runHorizon(session);
+    await runHorizon(preview);
   }catch(error){
-    if(session) await session.end().catch(()=>{});
+    console.error(error);
+    vrStage("erro-"+error.name);
     vrMessage("VR indisponível ("+error.name+"). Conecte o Quest pelo Virtual Desktop, confira o OpenXR e abra Solar Break VR.bat no Brave.");
   }finally{
     $("vr").disabled=false;
   }
 }
 $("vr").onclick=()=>enterHorizon();
-$("vr").onpointerenter=()=>loadVR().catch(()=>{loadingVR=null});
 if(location.hash==="#preview") enterHorizon(true);
 
-async function runHorizon(session){
+async function runHorizon(preview){
+  let session;
   const T=THREE;
-  const renderer=new T.WebGLRenderer({antialias:true,alpha:false});
+  const surface=document.createElement("canvas");
+  const context=surface.getContext("webgl2",{
+    xrCompatible:!preview, powerPreference:"high-performance",
+    antialias:false,alpha:false,stencil:false
+  });
+  if(!context) throw Error("WebGL 2 indisponível");
+  const renderer=new T.WebGLRenderer({canvas:surface,context});
   const camera=new T.PerspectiveCamera(78,1,.03,180);
   const scene=new T.Scene(), world=new T.Group();
   scene.add(world);
   const landscape=buildLandscape(world);
   const panel=new T.Group();
   world.add(panel);
-  const texture=new T.CanvasTexture(canvas);
+  // Bound uploads to 720p, independent of the desktop resolution.
+  const board=document.createElement("canvas");
+  board.width=W;
+  board.height=H;
+  const boardContext=board.getContext("2d");
+  const texture=new T.CanvasTexture(board);
   texture.colorSpace=T.SRGBColorSpace;
   texture.generateMipmaps=false;
   texture.minFilter=T.LinearFilter;
@@ -86,6 +90,7 @@ async function runHorizon(session){
   }
   controls.forEach((_,i)=>adjust(i,0));
   let center=true, hidden=false, tuning=false, indexVR=0, lastState="", ended=false;
+  let panelKey="", frameCount=0, startupTimer;
   let axis=0, previous=0, nav=0, haptic, volumeTime=0;
   const levels=[0,0,0];
   const sparks=[];
@@ -261,6 +266,7 @@ async function runHorizon(session){
   function cleanup(){
     if(ended)return;
     ended=true;
+    clearTimeout(startupTimer);
     events.abort();
     renderer.setAnimationLoop(null);
     renderer.domElement.remove();
@@ -269,14 +275,27 @@ async function runHorizon(session){
     texture.dispose();
     renderer.dispose();
     window.horizon=null;
+    $("vr").disabled=false;
     keys.clear();
     if(active())dialog("pause");
     last=performance.now();accumulator=0;
     draw(last);
   }
-  window.horizon={burst,pulse,get axis(){return axis},get opacity(){return settings.opacity/100}};
+  const controller={burst,pulse,get axis(){return axis},get opacity(){return settings.opacity/100}};
+  function updatePanel(now){
+    if(hidden){ last=now; return }
+    const key=[state,indexVR,tuning,settings.width,settings.distance,settings.height,
+      settings.opacity,settings.response,settings.quality].join("/");
+    if(!active() && key===panelKey){last=now;return}
+    tick(now);
+    overlay();
+    boardContext.drawImage(canvas,0,0,W,H);
+    texture.needsUpdate=true;
+    panelKey=key;
+  }
   function loop(now,xrFrame){
     if(ended || (session && !xrFrame))return;
+    if(!frameCount)vrStage("06-frame");
     const dt=clamp((now-previous)/1000,0,.05);
     previous=now;
     poll(now);
@@ -295,10 +314,7 @@ async function runHorizon(session){
       indexVR=0;tuning=false;lastState=state;
       if(state==="ready"||state==="menu")sparks.length=fragments.count=0;
     }
-    if(!hidden)tick(now);
-    else last=now;
-    overlay();
-    texture.needsUpdate=!hidden;
+    updatePanel(now);
     animateSparks(dt);
     if(now-volumeTime>=33){
       volumeTime=now;
@@ -314,16 +330,40 @@ async function runHorizon(session){
     const combo=options.fx && active()?Math.max(0,...balls.map(b=>multiplier(b.chain)-1))/4:0;
     landscape(now/1000,...levels,settings.quality,combo);
     renderer.render(scene,camera);
+    frameCount++;
+    if(frameCount===1)vrStage("07-render");
+    if(frameCount===10){
+      clearTimeout(startupTimer);
+      vrStage("08-running");
+    }
   }
   try{
-    if(session){
+    if(!preview){
+      vrStage("02-preparar");
+      // Compile shaders before handing the display to the headset.
+      camera.aspect=16/9;
+      camera.updateProjectionMatrix();
+      renderer.setSize(320,180,false);
+      renderer.render(scene,camera);
+      vrStage("03-sessao");
+      session=await navigator.xr.requestSession("immersive-vr");
+      vrStage("04-conectar");
       renderer.xr.enabled=true;
+      renderer.xr.setFramebufferScaleFactor(.72);
       renderer.xr.setReferenceSpaceType("local");
       renderer.xr.addEventListener("sessionend",cleanup);
       session.addEventListener("visibilitychange",()=>{
         if(session.visibilityState!=="visible" && active())dialog("pause");
       });
+      startupTimer=setTimeout(()=>{
+        if(ended || frameCount>=10)return;
+        vrStage("timeout-"+frameCount);
+        vrMessage("O visor não iniciou. Confira a última etapa VR na janela do servidor.");
+        exitVR();
+      },15000);
       await renderer.xr.setSession(session);
+      if(ended)return;
+      vrStage("05-pronto");
     }else{
       renderer.domElement.id="preview";
       document.body.append(renderer.domElement);
@@ -334,6 +374,19 @@ async function runHorizon(session){
       }
       size();listen("resize",size);
     }
-    renderer.setAnimationLoop(loop);
-  }catch(error){cleanup();throw error}
+    window.horizon=controller;
+    renderer.setAnimationLoop((now,frame)=>{
+      try{loop(now,frame)}
+      catch(error){
+        console.error(error);
+        vrStage("frame-error-"+error.name);
+        vrMessage("Erro de renderização VR • "+error.message);
+        exitVR();
+      }
+    });
+  }catch(error){
+    if(session)session.end().catch(()=>{});
+    cleanup();
+    throw error;
+  }
 }
