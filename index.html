@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Solar Break</title>
+  <link rel="stylesheet" href="style.css" />
+  <main>
+    <canvas width="1920" height="1080"></canvas>
+    <section id="home">
+      <div class="logo"><strong>SOLAR</strong><strong>BREAK</strong></div>
+      <div class="modes">
+        <button onclick="start(false)">
+          ▶ &nbsp; CLÁSSICO<small id="classic"></small>
+        </button>
+        <button onclick="view('seed')">
+          ∞ &nbsp; INFINITO<small id="endless"></small>
+        </button>
+      </div>
+      <div class="links">
+        <button onclick="view('settings')">⚙ CONFIGURAÇÕES</button
+        ><button onclick="view('help')">? &nbsp; COMO JOGAR</button>
+      </div>
+    </section>
+    <section id="seed" hidden>
+      <article>
+        <h2>Infinito</h2>
+        Seed da partida
+        <input id="code" maxlength="32" placeholder="Aleatória" />
+        <p>Repita uma seed para reencontrar as mesmas ondas e bônus.</p>
+        <button onclick="start(true)">Jogar</button
+        ><button onclick="menu()">Voltar</button>
+      </article>
+    </section>
+    <section id="help" hidden>
+      <article>
+        <h2>Como jogar</h2>
+        <p>
+          Quebre todos os blocos destrutíveis. Blocos de metal são opcionais. Encadeie destruições antes
+          de tocar na raquete para multiplicar os pontos até 5× por bola.
+        </p>
+        <p>
+          <b>Mouse · A/D · ← →</b> &nbsp; Mover raquete<br /><b
+            >Clique esquerdo · Espaço</b
+          >
+          &nbsp; Lançar<br /><b>Clique direito · F</b> &nbsp; Laser<br /><b
+            >Esc</b
+          >
+          &nbsp; Pausa &nbsp; <b>M</b> &nbsp; Áudio
+        </p>
+        <p>
+          Com cola, mova a raquete para ajustar a mira. Cada bola extra protege
+          sua vida. Vidro deixa a bola passar. Blocos reforçados racham e soltam
+          laser e perfurante com mais frequência. O laser quebra metal com um tiro.
+          A perfurante dura 11 segundos por coleta (até 16), atravessa os blocos
+          comuns e reforçados e quebra o metal com ricochete.
+          Cada clique solta uma bola colada.
+        </p><p>
+          Cola e laser dão 3 usos (máximo 9). O escudo salva uma bola por carga e passa de fase.
+          Vida e escudo têm limite de 3. Bônus no limite valem 250 pontos, ou 1.000 para vida.
+          Com até 3 blocos, um laser cai após 15 a 25 segundos sem destruição.
+        </p>
+        <div id="legend"></div>
+        <button onclick="menu()">Voltar</button>
+      </article>
+    </section>
+    <section id="settings" hidden>
+      <article>
+        <h2>Configurações</h2>
+        <div id="fields"></div>
+        <h3>Música local</h3>
+        <input type="file" multiple accept="audio/*,.mp3" id="files" />
+        <p id="track">Selecione uma ou mais faixas</p>
+        <button onclick="changeTrack(-1)">Anterior</button
+        ><button onclick="toggleMusic()">Tocar / pausar</button
+        ><button onclick="changeTrack(1)">Próxima</button>
+        <button id="clearTracks">Limpar lista</button>
+        <p id="storage" role="status">As faixas ficam salvas neste navegador.</p>
+        <footer>
+          <button onclick="resetOptions()">Restaurar padrões</button
+          ><button onclick="menu()">Concluir</button>
+        </footer>
+      </article>
+    </section>
+    <section id="overlay" hidden>
+      <article>
+        <h2 id="title"></h2>
+        <p id="result"></p>
+        <button id="resume">Continuar</button
+        ><button onclick="start(infinite)">Jogar novamente</button
+        ><button onclick="menu()">Menu</button>
+      </article>
+    </section>
+    <button id="sound" onclick="mute()"></button>
+    <aside hidden id="debug"></aside>
+  </main>
+  <script src="ui.js"></script>
+  <script src="game.js"></script>
+  <script src="art.js"></script>
+</html>
