@@ -13,7 +13,7 @@ let state = "menu",
   level,
   score,
   lives,
-  ranks, idle, notices,
+  expansionRank, idle, notices,
   record,
   blocks,
   balls,
@@ -54,7 +54,8 @@ function brick(x, y, type, motion = 0, drop = -1) {
   };
 }
 function dropType(value) {
-  return [20, 38, 53, 69, 82, 91, 97, 100].findIndex(limit => value * 100 < limit);
+  // Split the retired bonus between multiball, laser and piercing.
+  return [20, 20, 41, 57, 76, 85, 97, 100].findIndex(limit => value * 100 < limit);
 }
 function layout() {
   const rng = randomFor(seed + "|" + level);
@@ -132,7 +133,7 @@ function resetLife() {
   drops = [];
   shots = [];
   particles = [];
-  ranks = [0, 0];
+  expansionRank = 0;
   idle = 0;
   notices = [];
   paddle = { x: 640, target: 640, w: 174 };
@@ -189,7 +190,7 @@ function active() {
   return state === "play" || state === "ready";
 }
 function speed() {
-  return (420 + phase * 19) * (1 - ranks[1] * 0.1);
+  return 420 + phase * 19;
 }
 function angleAt(x) {
   const a = clamp((x - paddle.x) / (paddle.w / 2), -1, 1) * 1.14;
@@ -213,6 +214,7 @@ function fire() {
   if (state === "play" && timers[4]) {
     shots.push({ x: paddle.x, y: base });
     timers[4]--;
+    window.horizon?.pulse(.6);
     beep(1100, 90, 0.18, "sawtooth");
   }
 }
@@ -228,16 +230,17 @@ function multiplier(n) {
   return n >= 25 ? 5 : n >= 16 ? 4 : n >= 11 ? 3 : n >= 7 ? 2 : n >= 4 ? 1.5 : 1;
 }
 function grant(i) {
+  if (!names[i]) return;
   // Timed bonuses count as full while the HUD shows the maximum.
   const full = [
-    ranks[0] === 3 && timers[0] > 44,
-    ranks[1] === 3 && timers[1] > 44,
+    expansionRank === 3 && timers[0] > 44,
+    false,
     balls.length >= options[2],
     timers[3] === 9, timers[4] === 9, timers[5] === 3,
     timers[6] > 15, lives === 3,
   ][i];
-  if (i < 2) {
-    ranks[i] = Math.min(3, ranks[i] + 1);
+  if (i === 0) {
+    expansionRank = Math.min(3, expansionRank + 1);
     timers[i] = Math.min(45, timers[i] + (timers[i] ? 10 : options[i]));
   } else if (i === 2) {
     const source = balls[0];
@@ -252,6 +255,7 @@ function grant(i) {
   else timers[i] = Math.min(9, timers[i] + 3);
   if (full)
     points(i === 7 ? 1000 : 250, paddle.x, base-35, colors[i]);
+  window.horizon?.pulse(.6);
   beep(530, 1600, 0.3, "triangle");
 }
 function burst(x, y, color, count = 10) {
@@ -269,6 +273,7 @@ function burst(x, y, color, count = 10) {
   }
 }
 function hit(b, source, laser = false) {
+  if (source) window.horizon?.pulse(.45);
   const metal = b.type === "M";
   const piercing = source && timers[6];
   if (metal && !piercing && !laser) {
@@ -304,11 +309,13 @@ function advance(b, dt) {
   if (b.x < R || b.x > W - R) {
     b.x = clamp(b.x, R, W - R);
     b.dx *= -1;
+    window.horizon?.pulse(.3);
     beep(270, 210, 0.05);
   }
   if (b.y < topEdge + R) {
     b.y = topEdge + R;
     b.dy = Math.abs(b.dy);
+    window.horizon?.pulse(.3);
     beep(270, 210, 0.05);
   }
   if (
@@ -322,6 +329,7 @@ function advance(b, dt) {
     b.dx = Math.sin(angle);
     b.dy = -Math.cos(angle);
     b.chain = 0;
+    window.horizon?.pulse(.8);
     beep(310, 590, 0.12);
     if (timers[3]) {
       timers[3]--;
@@ -332,6 +340,7 @@ function advance(b, dt) {
   }
   if (timers[5] && b.dy > 0 && b.y >= 679) {
     timers[5]--;
+    window.horizon?.pulse(1);
     b.y = 679;
     b.dy *= -1;
     burst(b.x, 688, colors[5], 32);
@@ -384,7 +393,7 @@ function keyboardDirection() {
 }
 function step(dt) {
   const direction = keyboardDirection() || window.horizon?.axis || 0;
-  paddle.w = 174 * (1 + 0.2 * ranks[0]);
+  paddle.w = 174 * (1 + 0.2 * expansionRank);
   if (direction) paddle.target = paddle.x + direction * 850 * dt;
   paddle.target = clamp(paddle.target, paddle.w / 2, W - paddle.w / 2);
   // Each slider unit adds one millisecond to the filter time constant.
@@ -392,9 +401,9 @@ function step(dt) {
     ? 1 : -Math.expm1(-1000 * dt / options.smoothing);
   positionPaddle(paddle.x + (paddle.target - paddle.x) * follow);
   if (state === "ready") return;
-  for (const i of [0, 1, 6]) {
+  for (const i of [0, 6]) {
     timers[i] = Math.max(0, timers[i] - dt);
-    if (i < 2 && !timers[i]) ranks[i] = 0;
+    if (i === 0 && !timers[i]) expansionRank = 0;
   }
   for (const n of notices) n.t -= dt;
   if (notices.length) notices = notices.filter(n => n.t > 0);

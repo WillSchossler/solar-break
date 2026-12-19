@@ -68,22 +68,47 @@ async function runHorizon(preview){
   const screen=new T.Mesh(new T.PlaneGeometry(1,9/16),
     new T.MeshBasicMaterial({map:texture,transparent:true,side:T.DoubleSide}));
   panel.add(screen);
-  const frame=new T.LineSegments(new T.EdgesGeometry(screen.geometry),
-    new T.LineBasicMaterial({color:0x80ebff}));
+  // Cover the hard glass edge with a band filtered at each eye's pixel scale.
+  const frame=new T.Mesh(new T.PlaneGeometry(1.05,9/16+.05),new T.ShaderMaterial({
+    transparent:true, depthWrite:false, side:T.DoubleSide,
+    vertexShader:`
+      varying vec2 p;
+      void main(){
+        p=position.xy;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 p;
+      void main(){
+        vec2 q=abs(p)-vec2(.5,.28125);
+        float d=abs(max(q.x,q.y));
+        float pixel=max(fwidth(d),.0001);
+        float band=max(.003,1.4*pixel);
+        float core=1.-smoothstep(band-.6*pixel,band+.6*pixel,d);
+        float glow=exp(-d*182.)*.46;
+        gl_FragColor=vec4(mix(vec3(.22,.01,.62),vec3(.42,.13,1.),core),max(core,glow));
+        #include <colorspace_fragment>
+      }`
+  }));
+  frame.renderOrder=1;
+  frame.position.z=.0001;
   panel.add(frame);
-  const settings={distance:2.5,width:3.6,height:-.3,opacity:72,response:55,quality:1};
+  const settings={distance:2.5,width:3.6,height:-.3,opacity:70,response:55,quality:1,vibration:25};
   try{
     const saved=JSON.parse(localStorage.getItem("solar-horizon"));
     for(const key in settings) if(Number.isFinite(saved?.[key])) settings[key]=saved[key];
   }catch{}
   const controls=[
     ["Largura","width",2,5,.2," m"],["Distância","distance",1.6,5,.1," m"],
-    ["Altura","height",-1,1,.1," m"],["Opacidade","opacity",45,95,5,"%"],
+    ["Altura","height",-1,1,.1," m"],["Opacidade","opacity",0,100,5,"%"],
+    ["Vibração","vibration",0,100,5,"%"],
     ["Música • reação","response",0,100,5,"%"],["Qualidade","quality",0,2,1,""]
   ];
   function adjust(key,delta){
     const [,name,min,max,step]=controls[key];
-    settings[name]=clamp(Math.round((settings[name]+step*delta)*10)/10,min,max);
+    const ticks=Math.round(settings[name]/step)+delta;
+    settings[name]=clamp(Math.round(ticks*step*10)/10,min,max);
+    if(delta && name==="vibration")pulse(.8);
     panel.scale.setScalar(settings.width);
     panel.position.set(0,settings.height,-settings.distance);
     if(delta)try{localStorage.setItem("solar-horizon",JSON.stringify(settings))}catch{}
@@ -127,11 +152,15 @@ async function runHorizon(preview){
     fragments.instanceMatrix.needsUpdate=true;
     if(fragments.instanceColor)fragments.instanceColor.needsUpdate=true;
   }
-  function pulse(strength){
-    if(!haptic)return;
+  let lastPulse=-Infinity;
+  function pulse(weight){
+    const strength=weight*settings.vibration/100;
+    const now=performance.now();
+    if(!haptic || !strength || now-lastPulse<65)return;
+    lastPulse=now;
     try{
-      const effect=haptic.pulse ? haptic.pulse(strength,42) :
-        haptic.playEffect?.("dual-rumble",{duration:42,strongMagnitude:strength,weakMagnitude:strength});
+      const effect=haptic.pulse ? haptic.pulse(strength,28) :
+        haptic.playEffect?.("dual-rumble",{duration:28,strongMagnitude:strength,weakMagnitude:strength});
       effect?.catch(()=>{});
     }catch{}
   }
@@ -169,7 +198,13 @@ async function runHorizon(preview){
       ["Sair do VR",exitVR]);
     return list;
   }
+  function syncState(){
+    if(state===lastState)return;
+    indexVR=0;tuning=false;lastState=state;
+    if(state==="ready"||state==="menu")sparks.length=fragments.count=0;
+  }
   function action(command){
+    syncState();
     if(command==="center"){center=true;return}
     if(command==="pause"){back();return}
     if(command==="hide"){contemplate();return}
@@ -196,9 +231,17 @@ async function runHorizon(preview){
     label(title.toUpperCase(),640,101,53,"#ff94cc");
     label(tuning?"←  AJUSTAR  →":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff");
     list.forEach(([name],i)=>{
-      const y=182+i*59;
+      const y=tuning?159+i*56:182+i*59;
       if(indexVR===i)box(385,y,510,51,"#38285e",12,"#65ffff");
-      label(name,640,y+34,25,indexVR===i?"#91ffff":"#e6dfff");
+      const item=tuning && controls[i];
+      const slider=item && item[5]==="%";
+      label(name,640,y+(slider?26:34),slider?22:25,indexVR===i?"#91ffff":"#e6dfff");
+      if(slider){
+        const x=465+350*settings[item[1]]/100;
+        line(ctx,465,y+40,815,y+40,"#655886",4);
+        line(ctx,465,y+40,x,y+40,"#b586ff",4);
+        box(x-6,y+34,12,12,"#a6ffff",6);
+      }
     });
     label("↑ ↓  Escolher    •    A / Enter  Confirmar    •    B / P  Pausa",640,632,18);
     label("X / R  Centralizar    •    Y / C  Contemplar    •    ← →  Música em contemplação",640,666,16,"#d2bffb");
@@ -287,10 +330,11 @@ async function runHorizon(preview){
   function updatePanel(now){
     if(hidden){ last=now; return }
     const key=[state,indexVR,tuning,settings.width,settings.distance,settings.height,
-      settings.opacity,settings.response,settings.quality].join("/");
+      settings.opacity,settings.vibration,settings.response,settings.quality].join("/");
     if(!active() && key===panelKey){last=now;return}
     tick(now);
     overlay();
+    boardContext.clearRect(0,0,W,H);
     boardContext.drawImage(canvas,0,0,W,H);
     texture.needsUpdate=true;
     panelKey=key;
@@ -331,10 +375,7 @@ async function runHorizon(preview){
       }
       center=false;
     }
-    if(state!==lastState){
-      indexVR=0;tuning=false;lastState=state;
-      if(state==="ready"||state==="menu")sparks.length=fragments.count=0;
-    }
+    syncState();
     updatePanel(now);
     animateSparks(dt);
     if(now-volumeTime>=33){

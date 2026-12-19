@@ -298,7 +298,7 @@ function draw(time) {
   timers.forEach((v, i) => {
     if (v) {
       const suffix = ["s", "s", "", " usos", " tiros", " cargas", "s"][i];
-      const rank = i < 2 ? " " + ["","I","II","III"][ranks[i]] : "";
+      const rank = i === 0 ? " " + ["","I","II","III"][expansionRank] : "";
       const text = names[i] + rank + "  " + Math.ceil(v) + suffix;
       label(text, x, 715, 15, colors[i], "left");
       x += ctx.measureText(text).width + 24;

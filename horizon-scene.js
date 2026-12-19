@@ -31,14 +31,20 @@ function buildLandscape(world) {
     float r=length(uv);
     float glow=exp(-max(0.,r-.35)*7.)*smoothstep(0.,.7,-d.z);
     vec3 sky=mix(vec3(.001,.001,.012),vec3(.21,.012,.33),exp(-abs(d.y)*6.));
-    sky+=glow*vec3(.38,.024,.07)*(.9+bass*.5);
+    float breath=sin(clock*.46);
+    sky+=glow*vec3(.38,.024,.07)*(.9+breath*.09+bass*.5);
     float h=clamp(uv.y/.76+.5,0.,1.);
-    float stripe=uv.y*19.;
-    float mask=smoothstep(.65-h*.96,.70-h*.96,fract(stripe));
-    if(d.z<0. && r<.38) {
+    float stripe=uv.y*19.-clock*.075+.035*sin(uv.x*14.+clock*.72);
+    float aa=max(fwidth(stripe)*.6,.002);
+    float gap=max(0.,.66-h*.96);
+    float edge=abs(fract(stripe)-.5);
+    float mask=mix(1.,smoothstep(gap*.5-aa,gap*.5+aa,edge),smoothstep(0.,aa,gap));
+    float rim=max(fwidth(r),.0001);
+    if(d.z<0. && r<.38+rim) {
       vec3 sun=mix(vec3(1.,.006,.21), vec3(1.,.22,.055), smoothstep(.2,.76,h));
       sun=mix(sun,vec3(1.,.83,.34),smoothstep(.7,1.,h));
-      sky=mix(sky,sun,mask);
+      sun.g+=.022*(1.+sin(h*16.-clock*.64+uv.x*4.));
+      sky=mix(sky,sun,mask*(1.-smoothstep(.38-rim,.38+rim,r)));
     }
     gl_FragColor=vec4(sky,1.);
   `);

@@ -2,11 +2,12 @@ const $ = (id) => document.getElementById(id);
 const canvas = document.querySelector("canvas"),
   ctx = canvas.getContext("2d");
 const debug = location.hash === "#debug";
-const names = ["Expansão", "Lenta", "Multibola", "Cola", "Laser", "Escudo", "Perfurante", "Vida"];
-const symbols = ["↔", "◷", "∴", "∪", "ϟ", "⬡", "✦", "♥"];
+// Keep index 1 vacant so existing settings retain their power-up IDs.
+const names = ["Expansão", , "Multibola", "Cola", "Laser", "Escudo", "Perfurante", "Vida"];
+const symbols = ["↔", , "∴", "∪", "ϟ", "⬡", "✦", "♥"];
 const colors = [
   "#56ffd0",
-  "#75dcff",
+  null,
   "#ff82e7",
   "#ffca61",
   "#ff596f",
@@ -24,7 +25,7 @@ const defaults = {
 };
 const ranges = [
   [8, 20, 15],
-  [5, 15, 15],
+  ,
   [2, 5, 3],
 ];
 ranges.forEach((r, i) => (defaults[i] = r[2]));
@@ -116,8 +117,6 @@ function unlock() {
 for (const type of ["keydown", "pointerdown"])
   window.addEventListener(type, unlock, { capture: true });
 function beep(freq, end = 2 * freq, duration = 0.09, type = "sine") {
-  if (window.horizon && (freq === 310 || freq === 1100 || freq === 530 || freq === 880))
-    horizon.pulse(freq === 880 ? 0.65 : 0.2);
   if (!audio || options.muted) return;
   const o = audio.createOscillator(),
     gain = audio.createGain(),
@@ -163,7 +162,7 @@ function fields() {
     ["muted", "Silenciar tudo"],
     ["sfx", "Efeitos sonoros"],
     ["music", "Música"],
-    ...names.slice(0,3).map((n, i) => [i, n]),
+    [0, names[0]], [2, names[2]],
   ]) {
     const row = document.createElement("label");
     row.textContent = label;
@@ -230,7 +229,7 @@ $("legend").innerHTML = names
       n +
       "</span>",
   )
-  .join(" · ");
+  .filter(Boolean).join(" · ");
 fields();
 sync();
 
