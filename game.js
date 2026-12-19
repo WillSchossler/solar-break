@@ -7,6 +7,8 @@ const W = 1280,
   bh = 29;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const keys = new Set();
+const laserIntervalMs = 250;
+let nextLaserAt = 0;
 let state = "menu",
   infinite,
   seed,
@@ -132,6 +134,7 @@ function resetLife() {
   timers = Array(8).fill(0);
   drops = [];
   shots = [];
+  nextLaserAt = 0;
   particles = [];
   expansionRank = 0;
   idle = 0;
@@ -211,7 +214,9 @@ function launch() {
   }
 }
 function fire() {
-  if (state === "play" && timers[4]) {
+  const now = performance.now();
+  if (state === "play" && timers[4] && now >= nextLaserAt) {
+    nextLaserAt = now + laserIntervalMs;
     shots.push({ x: paddle.x, y: base });
     timers[4]--;
     window.horizon?.pulse(.6);

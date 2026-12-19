@@ -315,7 +315,7 @@ let last = 0,
   accumulator = 0,
   frames = 0,
   stamp = 0;
-function tick(now, render = true) {
+function tick(now) {
   const elapsed = clamp((now - last) / 1000, 0, 0.05);
   last = now;
   if (active()) {
@@ -339,7 +339,6 @@ function tick(now, render = true) {
       }
     }
   } else accumulator = 0;
-  if (!render) return;
   draw(now);
   frames++;
   if (now - stamp >= 500) {
