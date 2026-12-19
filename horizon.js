@@ -41,7 +41,7 @@ $("vr").onclick=()=>enterHorizon();
 if(location.hash==="#preview") enterHorizon(true);
 
 async function runHorizon(preview){
-  let session;
+  let session, referenceSpace, layer, target, requestId;
   const T=THREE;
   const surface=document.createElement("canvas");
   const context=surface.getContext("webgl2",{
@@ -268,6 +268,8 @@ async function runHorizon(preview){
     ended=true;
     clearTimeout(startupTimer);
     events.abort();
+    if(session && requestId !== undefined)session.cancelAnimationFrame(requestId);
+    if(target)renderer.setRenderTarget(null);
     renderer.setAnimationLoop(null);
     renderer.domElement.remove();
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});
@@ -293,22 +295,41 @@ async function runHorizon(preview){
     texture.needsUpdate=true;
     panelKey=key;
   }
+  // XRWebGLLayer supplies one shared framebuffer. Clear it once, then
+  // draw each eye into its own viewport using the headset's projection.
+  function renderEyes(pose){
+    renderer.setRenderTargetFramebuffer(target,layer.framebuffer);
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    for(const view of pose.views){
+      const viewport=layer.getViewport(view);
+      camera.matrix.fromArray(view.transform.matrix);
+      camera.matrix.decompose(camera.position,camera.quaternion,camera.scale);
+      camera.projectionMatrix.fromArray(view.projectionMatrix);
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      renderer.setViewport(viewport.x,viewport.y,viewport.width,viewport.height);
+      renderer.render(scene,camera);
+    }
+  }
+  let receivedFrame=false;
   function loop(now,xrFrame){
-    if(ended || (session && !xrFrame))return;
-    if(!frameCount)vrStage("06-frame");
+    if(!receivedFrame){
+      vrStage("06-frame");
+      receivedFrame=true;
+    }
+    const pose=xrFrame?.getViewerPose(referenceSpace);
+    if(session && !pose?.views.length)return;
+    if(!frameCount)vrStage("06a-pose");
     const dt=clamp((now-previous)/1000,0,.05);
     previous=now;
     poll(now);
     if(ended)return;
     if(center){
-      const pose=xrFrame?.getViewerPose(renderer.xr.getReferenceSpace());
-      if(pose || !session){
-        if(pose){
-          world.position.copy(pose.transform.position);
-          world.quaternion.copy(pose.transform.orientation);
-        }
-        center=false;
+      if(pose){
+        world.position.copy(pose.transform.position);
+        world.quaternion.copy(pose.transform.orientation);
       }
+      center=false;
     }
     if(state!==lastState){
       indexVR=0;tuning=false;lastState=state;
@@ -329,12 +350,26 @@ async function runHorizon(preview){
     }
     const combo=options.fx && active()?Math.max(0,...balls.map(b=>multiplier(b.chain)-1))/4:0;
     landscape(now/1000,...levels,settings.quality,combo);
-    renderer.render(scene,camera);
+    if(!frameCount)vrStage("06b-desenhar");
+    if(session)renderEyes(pose);
+    else renderer.render(scene,camera);
     frameCount++;
     if(frameCount===1)vrStage("07-render");
     if(frameCount===10){
       clearTimeout(startupTimer);
       vrStage("08-running");
+    }
+  }
+  function onFrame(now,frame){
+    if(ended)return;
+    try{
+      loop(now,frame);
+      if(session && !ended)requestId=session.requestAnimationFrame(onFrame);
+    }catch(error){
+      console.error(error);
+      vrStage("frame-error-"+error.name);
+      vrMessage("Erro de renderização VR • "+error.message);
+      exitVR();
     }
   }
   try{
@@ -348,10 +383,7 @@ async function runHorizon(preview){
       vrStage("03-sessao");
       session=await navigator.xr.requestSession("immersive-vr");
       vrStage("04-conectar");
-      renderer.xr.enabled=true;
-      renderer.xr.setFramebufferScaleFactor(.72);
-      renderer.xr.setReferenceSpaceType("local");
-      renderer.xr.addEventListener("sessionend",cleanup);
+      session.addEventListener("end",cleanup,{once:true});
       session.addEventListener("visibilitychange",()=>{
         if(session.visibilityState!=="visible" && active())dialog("pause");
       });
@@ -361,9 +393,19 @@ async function runHorizon(preview){
         vrMessage("O visor não iniciou. Confira a última etapa VR na janela do servidor.");
         exitVR();
       },15000);
-      await renderer.xr.setSession(session);
+      if(!context.getContextAttributes()?.xrCompatible)await context.makeXRCompatible();
+      referenceSpace=await session.requestReferenceSpace("local");
       if(ended)return;
-      vrStage("05-pronto");
+      layer=new XRWebGLLayer(session,context,{
+        antialias:false,alpha:false,depth:true,stencil:false,framebufferScaleFactor:.72
+      });
+      session.updateRenderState({baseLayer:layer,depthNear:.03,depthFar:180});
+      target=new T.WebGLRenderTarget(layer.framebufferWidth,layer.framebufferHeight,{
+        colorSpace:T.SRGBColorSpace
+      });
+      target.isXRRenderTarget=true;
+      renderer.autoClear=false;
+      vrStage("05-camada-"+session.visibilityState);
     }else{
       renderer.domElement.id="preview";
       document.body.append(renderer.domElement);
@@ -375,15 +417,10 @@ async function runHorizon(preview){
       size();listen("resize",size);
     }
     window.horizon=controller;
-    renderer.setAnimationLoop((now,frame)=>{
-      try{loop(now,frame)}
-      catch(error){
-        console.error(error);
-        vrStage("frame-error-"+error.name);
-        vrMessage("Erro de renderização VR • "+error.message);
-        exitVR();
-      }
-    });
+    if(session){
+      requestId=session.requestAnimationFrame(onFrame);
+      vrStage("05b-solicitado");
+    }else renderer.setAnimationLoop(onFrame);
   }catch(error){
     if(session)session.end().catch(()=>{});
     cleanup();
