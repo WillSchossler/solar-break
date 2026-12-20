@@ -1,106 +1,88 @@
 <!doctype html>
 <html lang="pt-BR">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width,initial-scale=1"
-  />
-  <title>Solar Break</title>
-  <link rel="stylesheet" href="style.css" />
-  <main>
-    <canvas width="1920" height="1080"></canvas>
-    <section id="home">
-      <div class="logo"><strong>SOLAR</strong><strong>BREAK</strong></div>
-      <div class="modes">
-        <button onclick="start(false)">
-          ▶ &nbsp; CLÁSSICO<small id="classic"></small>
-        </button>
-        <button onclick="view('seed')">
-          ∞ &nbsp; INFINITO<small id="endless"></small>
-        </button>
-      </div>
-      <div class="links">
-        <button id="vr">ENTRAR EM VR</button>
-        <button onclick="view('settings')">⚙ CONFIGURAÇÕES</button
-        ><button onclick="view('help')">? &nbsp; COMO JOGAR</button>
-      </div>
-      <div id="vrStatus" role="status" hidden></div>
-    </section>
-    <section id="seed" hidden>
-      <article>
-        <h2>Infinito</h2>
-        Seed da partida
-        <input id="code" maxlength="32" placeholder="Aleatória" />
-        <p>Repita uma seed para reencontrar as mesmas ondas e bônus.</p>
-        <button onclick="start(true)">Jogar</button
-        ><button onclick="menu()">Voltar</button>
-      </article>
-    </section>
-    <section id="help" hidden>
-      <article>
-        <h2>Como jogar</h2>
-        <p>
-          Quebre todos os blocos destrutíveis. Blocos de metal são opcionais. Encadeie destruições antes
-          de tocar na raquete para multiplicar os pontos até 5× por bola.
-        </p>
-        <p>
-          <b>Mouse · A/D · ← →</b> &nbsp; Mover raquete<br /><b
-            >Clique esquerdo · Espaço</b
-          >
-          &nbsp; Lançar<br /><b>Clique direito · F</b> &nbsp; Laser<br /><b
-            >Esc</b
-          >
-          &nbsp; Pausa &nbsp; <b>M</b> &nbsp; Áudio
-        </p>
-        <p>
-          Com cola, mova a raquete para ajustar a mira. Cada bola extra protege
-          sua vida. Vidro deixa a bola passar. Blocos reforçados racham e soltam
-          laser e perfurante com mais frequência. O laser quebra metal com um tiro.
-          A perfurante dura 11 segundos por coleta (até 16), atravessa os blocos
-          comuns e reforçados e quebra o metal com ricochete.
-          Cada clique solta uma bola colada.
-        </p><p>
-          Cola e laser dão 3 usos (máximo 9). O escudo salva uma bola por carga e passa de fase.
-          Vida e escudo têm limite de 3. Bônus no limite valem 250 pontos, ou 1.000 para vida.
-          Com até 3 blocos, um laser cai após 15 a 25 segundos sem destruição.
-        </p>
-        <div id="legend"></div>
-        <button onclick="menu()">Voltar</button>
-      </article>
-    </section>
-    <section id="settings" hidden>
-      <article>
-        <h2>Configurações</h2>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solar Break</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3ClinearGradient%20id%3D%22s%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20stop-color%3D%22%23ffea80%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ff248b%22%2F%3E%3C%2FlinearGradient%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%23110d2e%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%2213%22%20fill%3D%22url(%23s)%22%2F%3E%3Cpath%20stroke%3D%22%23110d2e%22%20stroke-width%3D%222%22%20d%3D%22M2%2016h28M2%2020h28M2%2024h28M2%2028h28%22%2F%3E%3C%2Fsvg%3E">
+<link rel="stylesheet" href="style.css">
+<main>
+  <canvas width="1920" height="1080"></canvas>
+  <section id="home">
+    <div class="logo"><strong>SOLAR</strong><strong>BREAK</strong></div>
+    <div class="modes">
+      <button onclick="start(false)">▶ &nbsp;<span data-t="classic"></span><small id="classic"></small></button>
+      <button onclick="view('seed')">∞ &nbsp;<span data-t="endless"></span><small id="endless"></small></button>
+    </div>
+    <div class="links">
+      <button id="vr" data-t="vr"></button>
+      <button onclick="view('settings')">⚙ <span data-t="settings"></span></button>
+      <button onclick="view('help')">? &nbsp;<span data-t="help"></span></button>
+    </div>
+    <div id="vrStatus" role="status" hidden></div>
+  </section>
+  <section id="seed" hidden>
+    <article>
+      <h2 data-t="endless"></h2>
+      <span data-t="seed"></span> <input id="code" maxlength="32">
+      <p data-t="seedHelp"></p>
+      <button onclick="start(true)" data-t="play"></button>
+      <button onclick="menu()" data-t="back"></button>
+    </article>
+  </section>
+  <section id="help" hidden>
+    <article>
+      <h2 data-t="help"></h2>
+      <p data-t="rules"></p><div class="keys"></div>
+      <p data-t="tips"></p><div class="legend"></div>
+      <button onclick="menu()" data-t="back"></button>
+    </article>
+  </section>
+  <section id="settings" hidden>
+    <article>
+      <header><h2 data-t="settings"></h2><small>SOLAR BREAK &nbsp; / &nbsp; 1.1</small></header>
+      <nav id="tabs"></nav>
+      <div id="page">
+        <h3 id="category"></h3>
         <div id="fields"></div>
-        <h3>Música local</h3>
-        <input type="file" multiple accept="audio/*,.mp3" id="files" />
-        <p id="track">Selecione uma ou mais faixas</p>
-        <button onclick="changeTrack(-1)">Anterior</button
-        ><button onclick="toggleMusic()">Tocar / pausar</button
-        ><button onclick="changeTrack(1)">Próxima</button>
-        <button id="clearTracks">Limpar lista</button>
-        <p id="storage" role="status">As faixas ficam salvas neste navegador.</p>
-        <footer>
-          <button onclick="resetOptions()">Restaurar padrões</button
-          ><button onclick="menu()">Concluir</button>
-        </footer>
-      </article>
-    </section>
-    <section id="overlay" hidden>
-      <article>
-        <h2 id="title"></h2>
-        <p id="result"></p>
-        <button id="resume">Continuar</button
-        ><button onclick="start(infinite)">Jogar novamente</button
-        ><button onclick="menu()">Menu</button>
-      </article>
-    </section>
-    <button id="sound" onclick="mute()"></button>
-    <aside hidden id="debug"></aside>
-  </main>
-  <script src="ui.js"></script>
-  <script src="game.js"></script>
-  <script src="art.js"></script>
-  <script src="vendor/three.min.js"></script>
-  <script src="horizon-scene.js"></script>
-  <script src="horizon.js"></script>
+        <div id="bindings" hidden class="keys"></div>
+        <div id="powers" hidden class="legend"></div>
+        <div id="library" hidden>
+          <input type="file" multiple accept="audio/*,.mp3" id="files" hidden>
+          <div class="player">
+            <button onclick="$('files').click()">＋ <span data-t="add"></span></button>
+            <button data-tip="prev" onclick="changeTrack(-1)">◀</button>
+            <button data-tip="toggle" onclick="toggleMusic()" id="toggle">▶</button>
+            <button data-tip="nextTrack" onclick="changeTrack(1)">▶</button>
+            <button id="clearTracks" data-t="clear"></button>
+          </div>
+          <div id="track"></div><div id="playlist"></div>
+          <p id="storage" role="status"></p>
+        </div>
+      </div>
+      <footer>
+        <button onclick="resetOptions()" data-t="reset"></button>
+        <button onclick="goBack()" data-t="done"></button>
+      </footer>
+    </article>
+  </section>
+  <section id="overlay" hidden>
+    <article>
+      <h2 id="title"></h2><p id="result"></p>
+      <button id="resume"></button>
+      <button id="configure" onclick="view('settings')" data-t="settings"></button>
+      <button id="restart" onclick="leave(true)" data-t="restart"></button>
+      <button id="homeButton" onclick="leave(false)" data-t="menu"></button>
+    </article>
+  </section>
+  <canvas id="toast" width="420" height="150" hidden></canvas>
+  <aside hidden id="debug"></aside>
+</main>
+<script src="catalog.js"></script>
+<script src="ui.js"></script>
+<script src="music.js"></script>
+<script src="game.js"></script>
+<script src="art.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="horizon-scene.js"></script>
+<script src="horizon.js"></script>
 </html>

@@ -3,8 +3,8 @@ const canvas = document.querySelector("canvas"),
   ctx = canvas.getContext("2d");
 const debug = location.hash === "#debug";
 // Keep index 1 vacant so existing settings retain their power-up IDs.
-const names = ["Expansão", , "Multibola", "Cola", "Laser", "Escudo", "Perfurante", "Vida"];
-const symbols = ["↔", , "∴", "∪", "ϟ", "⬡", "✦", "♥"];
+const names = [];
+const symbols = ["↔", , "∴", null, null, "⬡", "✦", "♥"];
 const colors = [
   "#56ffd0",
   null,
@@ -15,7 +15,7 @@ const colors = [
 ];
 const defaults = {
   resolution: 1080,
-  fx: true,
+  shuffle: false, fx: true,
   smoothing: 0,
   muted: false,
   sfx: 40,
@@ -55,56 +55,9 @@ function save() {
     localStorage.setItem("solar-break-v2", JSON.stringify(options));
   } catch {}
 }
-function view(id) {
-  document.body.classList.toggle("playing", !id);
-  document.querySelectorAll("section").forEach((s) => (s.hidden = s.id !== id));
-  document.activeElement.blur();
-}
-function menu() {
-  state = "menu";
-  keys.clear();
-  $("classic").textContent = "RECORDE  " + options.classic;
-  $("endless").textContent = "RECORDE  " + options.endless;
-  view("home");
-}
-const music = new Audio();
-let resumePlaylist = false,
-  tracks = [],
-  index = 0,
-  url;
-function changeTrack(step, autoplay = true) {
-  if (!tracks.length) return;
-  index = (index + step + tracks.length) % tracks.length;
-  if (url) URL.revokeObjectURL(url);
-  url = URL.createObjectURL(tracks[index]);
-  music.src = url;
-  $("track").textContent = tracks[index].name;
-  try { localStorage.setItem("solar-index", String(index)); } catch {}
-  if (autoplay) playMusic();
-}
-function playMusic() {
-  resumePlaylist = false;
-  const current = url;
-  music.play().catch(() => {
-    if (current === url)
-      $("track").textContent = "Não foi possível tocar esta faixa.";
-  });
-}
-music.onended = () => changeTrack(1);
-$("files").onchange = (e) => {
-  if (e.target.files.length) {
-    tracks = [...e.target.files];
-    index = 0;
-    changeTrack(0);
-    e.target.value = "";
-    persistPlaylist();
-  }
-};
-function toggleMusic() {
-  if (url) music.paused ? playMusic() : music.pause();
-}
 let audio, master;
 function unlock() {
+  if (resumePlaylist && url) playMusic();
   if (!window.AudioContext) return;
   if (!audio) {
     audio = new AudioContext();
@@ -134,7 +87,6 @@ function sync() {
   music.volume = options.music / 100;
   music.muted = options.muted;
   if (master) master.gain.value = options.muted ? 0 : options.sfx / 100;
-  $("sound").textContent = options.muted ? "× SOM OFF" : "♫ SOM ON";
   if (canvas.height !== options.resolution) {
     canvas.width = (options.resolution * 16) / 9;
     canvas.height = options.resolution;
@@ -144,8 +96,8 @@ function mute() {
   options.muted = !options.muted;
   sync();
   save();
-  $("muted").checked = options.muted;
-  $("sound").blur();
+  if ($("muted")) $("muted").checked = options.muted;
+  volumeUntil=performance.now()+1800;
 }
 function resetOptions() {
   options = { ...defaults, classic: options.classic, endless: options.endless };
@@ -153,134 +105,154 @@ function resetOptions() {
   sync();
   save();
 }
-function fields() {
-  $("fields").replaceChildren();
-  for (const [key, label] of [
-    ["resolution", "Vídeo"],
-    ["fx", "Efeitos visuais (FX)"],
-    ["smoothing", "Suavização do mouse"],
-    ["muted", "Silenciar tudo"],
-    ["sfx", "Efeitos sonoros"],
-    ["music", "Música"],
-    [0, names[0]], [2, names[2]],
-  ]) {
-    const row = document.createElement("label");
-    row.textContent = label;
-    const control = document.createElement(
-      key === "resolution" ? "select" : "input",
-    );
-    const group = document.createElement("span"),
-      output = document.createElement("span");
-    if (key === "resolution") {
-      for (const [v, n] of [
-        [720, "HD · 1280×720"],
-        [1080, "Full HD · 1920×1080"],
-        [1440, "QHD · 2560×1440"],
-      ])
-        control.add(new Option(n, v));
-    } else if (typeof options[key] === "boolean") {
-      control.type = "checkbox";
-      control.checked = options[key];
-    } else {
-      control.type = "range";
-      const [min, max] = ranges[key] || [0, 100];
-      control.min = min;
-      control.max = max;
+
+let preference = "auto", language, numberFormat, category = "general";
+try { preference = localStorage.getItem("solar-language") || preference } catch {}
+const languages=Object.fromEntries(Object.entries(catalogs).map(([id,dict])=>[id,dict.nativeName]));
+function t(key, args={}) {
+  return (catalogs[language]?.[key] ?? catalogs.en[key] ?? key)
+    .replace(/{(\w+)}/g, (_,name)=>args[name] ?? "");
+}
+function records(){
+  for(const id of ["classic","endless"])
+    $(id).textContent=t("record").toUpperCase()+"  "+numberFormat.format(options[id]);
+}
+function setLanguage(id){
+  preference=id;
+  try{localStorage.setItem("solar-language",preference)}catch{}
+  translate();
+}
+function translate(){
+  const preferred=(navigator.languages||[navigator.language])
+    .map(code=>languages[code]?code:Object.keys(languages).find(id=>id.split("-")[0]===code.split("-")[0]))
+    .find(Boolean);
+  language=languages[preference]?preference:preferred||"en";
+  document.documentElement.lang=language;
+  numberFormat=new Intl.NumberFormat(language);
+  names.length=0;
+  for(const i of [0,2,3,4,5,6,7]) names[i]=t("p"+i);
+  document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
+  document.querySelectorAll("[data-tip]").forEach(el=>el.title=t(el.dataset.tip));
+  $("code").placeholder=t("random");
+  records();
+  document.querySelectorAll(".keys").forEach(el=>{
+    el.replaceChildren();
+    const bindings=[
+      ["move",t("mouse")+" / A D"],["aim",t("wheel")+" / Q E"],
+      ["launch",t("left")+" / "+t("space")+" / A"],["p4",t("right")+" / F / X"],
+      ["pause",t("middle")+" / Esc / P / B"],["music","← →   ·   ↑ ↓   ·   M"]
+    ];
+    for(const [key,value] of bindings){
+      const row=document.createElement("div"),keycap=document.createElement("b");
+      keycap.textContent=value;
+      row.append(t(key),keycap);el.append(row);
     }
-    control.id = String(key);
-    control.value = options[key];
-    function update() {
-      if (key === "smoothing") {
-        output.textContent = options.smoothing ? options.smoothing + "%" : "Direto";
+    el.append(t("sticks"));
+  });
+  document.querySelectorAll(".legend").forEach(el=>{
+    el.replaceChildren();
+    names.forEach((name,i)=>{
+      const row=document.createElement("div"),title=document.createElement("b");
+      const icon=document.createElement("canvas");
+      icon.width=72;icon.height=48;
+      const pen=icon.getContext("2d");
+      pen.scale(2,2);powerIcon(pen,i,18,12);
+      title.style.color=colors[i];title.textContent=name;
+      row.append(icon,title,t("d"+i));el.append(row);
+    });
+  });
+  $("tabs").replaceChildren();
+  for(const [id,glyph] of [["general","◎"],["video","▣"],["controls","✥"],["audio","♫"],["powers","✦"]]){
+    const tab=document.createElement("button");
+    tab.dataset.tab=id;
+    tab.textContent=glyph+"   "+t(id);
+    tab.onclick=()=>{category=id;fields()};
+    $("tabs").append(tab);
+  }
+  fields();renderTracks();
+  if(debug)debugPanel();
+}
+function view(id) {
+  document.body.classList.toggle("playing", !id);
+  document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==id);
+  document.activeElement.blur();
+  if(id==="settings")fields();
+}
+function menu() {
+  state="menu"; keys.clear();records(); view("home");
+}
+function goBack(){
+  if(window.horizon||state==="next")return;
+  if(!$("settings").hidden && state==="pause")dialog("pause");
+  else if(active())dialog("pause");
+  else if(state==="pause")resume();
+  else menu();
+}
+function leave(restart){
+  if(state==="pause"&&!confirm(t("discard")))return;
+  restart?start(infinite):menu();
+}
+function fields(){
+  $("category").textContent=t(category);
+  $("page").scrollTop=0;
+  for(const tab of $("tabs").children)tab.setAttribute("aria-pressed",tab.dataset.tab===category);
+  $("library").hidden=category!=="audio";
+  $("powers").hidden=category!=="powers";
+  $("bindings").hidden=category!=="controls";
+  $("fields").replaceChildren();
+  const groups={general:["language"],video:["resolution","fx","fullscreen"],controls:["smoothing"],
+    audio:["muted","sfx","music","shuffle"],powers:[0,2]};
+  for(const key of groups[category]){
+    const row=document.createElement("label"),group=document.createElement("span"),out=document.createElement("span");
+    row.textContent=names[key]||t(key);
+    const choices=key==="language"?{auto:t("auto"),...languages}:
+      key==="resolution"?{720:"HD · 1280×720",1080:"Full HD · 1920×1080",1440:"QHD · 2560×1440"}:null;
+    const el=document.createElement(choices?"select":"input");
+    el.id=String(key);
+    if(choices){
+      for(const [id,n] of Object.entries(choices))el.add(new Option(n,id));
+      el.value=key==="language"?preference:options[key];
+    }else if(typeof options[key]==="boolean"||key==="fullscreen"){
+      el.type="checkbox";el.checked=key==="fullscreen"?!!document.fullscreenElement:options[key];
+    }else{
+      el.type="range";[el.min,el.max]=ranges[key]||[0,100];el.value=options[key];
+    }
+    function update(){
+      if(el.type==="range")out.textContent=key==="smoothing"&&!options[key]?t("direct"):
+        options[key]+(key===2?" "+t("balls"):key===0?" s":"%");
+    }
+    el.oninput=()=>{
+      if(key==="language"){
+        setLanguage(el.value);$("language").focus();return;
+      }
+      if(key==="fullscreen"){
+        (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())
+          .catch(()=>el.checked=!!document.fullscreenElement);
         return;
       }
-      if (control.type === "range")
-        output.textContent =
-          options[key] +
-          (key === 2
-            ? " bolas"
-            : key === 4
-              ? " tiros"
-              : ranges[key]
-                ? " s"
-                : "%");
-    }
-    control.oninput = () => {
-      options[key] =
-        control.type === "checkbox" ? control.checked : Number(control.value);
-      update();
-      sync();
-      save();
+      options[key]=el.type==="checkbox"?el.checked:Number(el.value);
+      if(key==="music")volumeUntil=performance.now()+1800;
+      if(key==="shuffle")historyTracks=[];
+      update();sync();save();
     };
-    update();
-    group.append(output, control);
-    row.append(group);
-    $("fields").append(row);
+    update();group.append(out,el);row.append(group);$("fields").append(row);
   }
 }
-$("legend").innerHTML = names
-  .map(
-    (n, i) =>
-      '<span style="color:' +
-      colors[i] +
-      '">' +
-      symbols[i] +
-      " " +
-      n +
-      "</span>",
-  )
-  .filter(Boolean).join(" · ");
-fields();
-sync();
+document.onfullscreenchange=()=>{if($("fullscreen"))$("fullscreen").checked=!!document.fullscreenElement};
 
-// Store the audio bytes, since object URLs expire when this page closes.
-const playlistDB = new Promise((resolve, reject) => {
-  const req = indexedDB.open("solar-break-music", 1);
-  req.onupgradeneeded = () => req.result.createObjectStore("playlist");
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
-let revision = 0;
-async function persistPlaylist() {
-  const version = ++revision;
-  const files = tracks;
-  $("storage").textContent = "Salvando…";
-  try {
-    const db = await playlistDB;
-    const tx = db.transaction("playlist", "readwrite");
-    const store = tx.objectStore("playlist");
-    store.clear();
-    files.forEach((file, i) => store.put(file, i));
-    tx.oncomplete = () => {
-      if (revision === version) $("storage").textContent = files.length
-        ? files.length + " faixa(s) salvas neste navegador." : "Lista apagada.";
-    };
-    tx.onabort = storageError;
-  } catch { storageError(); }
+
+function debugPanel(){
+  const panel=$("debug"),stage=document.createElement("select");
+  stage.id="stage";panel.hidden=false;panel.replaceChildren(stage);
+  for(let i=1;i<=10;i++)stage.add(new Option(t("level")+" "+i,i));
+  function add(title,fn){
+    const button=document.createElement("button");
+    button.textContent=title;button.onclick=fn;panel.append(button);
+  }
+  add(t("play"),()=>start(false,Number(stage.value)));
+  add(t("restart"),()=>active()&&prepare());
+  add("G",()=>start(false,1,true));
+  names.forEach((name,i)=>add(name,()=>active()&&grant(i)));
+  const stats=document.createElement("span");
+  stats.id="stats";panel.append(stats);
 }
-function storageError() {
-  $("storage").textContent = "Falha no armazenamento local. Confira o espaço livre e as permissões.";
-}
-playlistDB.then(db => {
-  const req = db.transaction("playlist").objectStore("playlist").getAll();
-  req.onerror = storageError;
-  req.onsuccess = () => {
-    if (revision || !req.result.length) return;
-    tracks = req.result;
-    try { index = Number(localStorage.getItem("solar-index")) >>> 0; } catch {}
-    resumePlaylist = true;
-    changeTrack(0, false);
-    $("storage").textContent = tracks.length + " faixa(s) salvas neste navegador.";
-    if (typeof state !== "undefined" && active()) playMusic();
-  };
-}).catch(storageError);
-$("clearTracks").onclick = () => {
-  music.pause();
-  music.removeAttribute("src");
-  music.load();
-  if (url) URL.revokeObjectURL(url);
-  url = null;
-  tracks = [];
-  $("track").textContent = "Selecione uma ou mais faixas";
-  persistPlaylist();
-};

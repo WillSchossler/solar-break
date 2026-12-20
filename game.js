@@ -7,7 +7,7 @@ const W = 1280,
   bh = 29;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const keys = new Set();
-const laserIntervalMs = 250;
+const laserIntervalMs = 100;
 let nextLaserAt = 0;
 let state = "menu",
   infinite,
@@ -159,23 +159,23 @@ function prepare(test = false) {
   } else layout();
   remaining = blocks.filter((b) => b.type !== "M").length;
 }
+let advanceAfter=0;
 function dialog(kind) {
   state = kind;
   keys.clear();
   view("overlay");
-  $("title").textContent = {
-    pause: "Em pausa",
-    next: infinite ? "Onda concluída" : "Fase concluída",
-    win: "Vitória!",
-    lost: "Fim de jogo",
-  }[kind];
-  $("result").textContent =
-    score +
-    " pontos · " +
-    (infinite ? "Onda " + level + " · Seed " + seed : "Fase " + level + "/10");
+  const title={pause:"pause",next:infinite?"waveDone":"complete",win:"win",lost:"lost"};
+  $("title").textContent=t(title[kind]);
+  $("result").textContent=t("score")+" "+numberFormat.format(score)+" · "+
+    (infinite?t("wave")+" "+level+" · "+t("seed")+" "+seed:t("level")+" "+level+"/10");
+  $("resume").textContent=t(kind==="next"?(infinite?"nextWave":"next"):"resume");
+  $("restart").hidden=$("homeButton").hidden=kind==="next";
+  $("configure").hidden=kind!=="pause";
+  advanceAfter=performance.now()+350;
   $("resume").hidden = !["pause", "next"].includes(kind);
   $("resume").onclick = () => {
     if (kind === "next") {
+      if(performance.now()<advanceAfter)return;
       const shield = timers[5];
       level++;
       prepare();
@@ -339,6 +339,7 @@ function advance(b, dt) {
     if (timers[3]) {
       timers[3]--;
       b.held = true;
+      b.aimed = false;
       b.offset = b.x - paddle.x;
       b.angle = angle;
     }
@@ -389,15 +390,25 @@ function positionPaddle(x) {
       b.offset = clamp(b.offset, R - paddle.w / 2, paddle.w / 2 - R);
       b.x = paddle.x + b.offset;
       b.trail.length = 0;
-      b.angle = clamp(b.angle + (paddle.x - old) * 0.004, -1.15, 1.15);
+      if(!b.aimed)b.angle = clamp(b.angle + (paddle.x - old) * 0.004, -1.15, 1.15);
     }
 }
-function keyboardDirection() {
-  return Number(keys.has("ArrowRight") || keys.has("KeyD")) -
-    Number(keys.has("ArrowLeft") || keys.has("KeyA"));
+const maxAim=70*Math.PI/180;
+let padAxis=0,aimAxis=0;
+function aimBy(delta){
+  if(!active()||!delta)return;
+  const b=nextLaunchBall();
+  if(!b)return;
+  b.aimed=true;
+  b.angle=clamp(b.angle+delta,-maxAim,maxAim);
+}
+function keyboardDirection(){
+  return Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
 }
 function step(dt) {
-  const direction = keyboardDirection() || window.horizon?.axis || 0;
+  const direction=keyboardDirection() || (window.horizon ? horizon.axis : padAxis);
+  const aim=Number(keys.has("KeyE"))-Number(keys.has("KeyQ"))||aimAxis;
+  if(aim)aimBy(aim*dt*1.45);
   paddle.w = 174 * (1 + 0.2 * expansionRank);
   if (direction) paddle.target = paddle.x + direction * 850 * dt;
   paddle.target = clamp(paddle.target, paddle.w / 2, W - paddle.w / 2);
@@ -472,49 +483,94 @@ canvas.onpointermove = (e) => {
   paddle.target = ((e.clientX - rect.left) * W) / rect.width;
   if (!options.smoothing) positionPaddle(paddle.target);
 };
-canvas.oncontextmenu = (e) => e.preventDefault();
-canvas.onpointerdown = (e) => {
-  if (window.horizon) return;
-  if (e.button === 0) launch();
-  if (e.button === 2) fire();
-};
-window.onkeydown = (e) => {
-  if (e.target.matches("input,select")) return;
-  if (e.code === "KeyM" && !e.repeat) mute();
-  if (e.code === "Escape" && !e.repeat) {
-    if (active()) dialog("pause");
-    else if (state === "pause") resume();
-    else if (state === "menu") menu();
-  }
-  if (!active()) return;
-  keys.add(e.code);
-  if (e.code === "Space") {
+window.addEventListener("contextmenu",e=>{
+  e.preventDefault();
+  if(!window.horizon&&!active())goBack();
+});
+window.addEventListener("mousedown",e=>{
+  if(e.button===1){
     e.preventDefault();
-    if (!e.repeat) launch();
+    if(!window.horizon&&(active()||state==="pause"))goBack();
   }
-  if (e.code === "KeyF" && !e.repeat) fire();
+});
+canvas.onwheel=e=>{
+  e.preventDefault();
+  if(!window.horizon)aimBy(-Math.sign(e.deltaY)*Math.PI/90);
 };
+canvas.onpointerdown=e=>{
+  if(window.horizon)return;
+  if(e.button===0)launch();
+  if(e.button===2)fire();
+};
+window.onkeydown=e=>{
+  if(e.defaultPrevented)return;
+  if(["Escape","KeyP","ScrollLock"].includes(e.code)&&!e.repeat&&!window.horizon){
+    e.preventDefault();goBack();return;
+  }
+  if(e.target.matches("input,select"))return;
+  if(e.code==="KeyM"&&!e.repeat)mute();
+  if(!active())return;
+  if(e.code.startsWith("Arrow")){
+    e.preventDefault();
+    if(!e.repeat||["ArrowUp","ArrowDown"].includes(e.code))mediaCommand(e.key.slice(5).toLowerCase());
+    return;
+  }
+  keys.add(e.code);
+  if(["KeyQ","KeyE"].includes(e.code)&&!e.repeat)aimBy(e.code==="KeyE"?.018:-.018);
+  if(e.code==="Space"){
+    e.preventDefault();
+    if(!e.repeat)launch();
+  }
+  if(e.code==="KeyF"&&!e.repeat)fire();
+};
+const padStates=new Map();
+function navigate(direction){
+  const list=[...document.querySelectorAll("section:not([hidden]) :is(button,input,select)")]
+    .filter(el=>el.getClientRects().length&&!el.disabled);
+  if(!list.length)return;
+  const i=list.indexOf(document.activeElement);
+  const item=list[i];
+  if(direction==="ok"){
+    if(item?.tagName==="SELECT")navigate("right");
+    else (item||list[0]).click();
+    return;
+  }
+  const step=["down","right"].includes(direction)?1:-1;
+  if(["left","right"].includes(direction)&&item?.matches("select,[type=range]")){
+    if(item.tagName==="SELECT")item.selectedIndex=(item.selectedIndex+step+item.length)%item.length;
+    else item.stepUp(step);
+    item.dispatchEvent(new Event("input"));return;
+  }
+  list[i<0?0:(i+step+list.length)%list.length].focus();
+}
+function classicPads(now){
+  padAxis=aimAxis=0;
+  for(const pad of navigator.getGamepads?.()||[]){
+    if(pad?.mapping!=="standard")continue;
+    const old=padStates.get(pad.index)||[];
+    const down=pad.buttons.map(b=>b.pressed);
+    padStates.set(pad.index,down);
+    if(active()){
+      if(Math.abs(pad.axes[0])>.16)padAxis=pad.axes[0];
+      if(Math.abs(pad.axes[2])>.16)aimAxis=pad.axes[2];
+    }
+    for(const [k,command] of Object.entries({0:"ok",1:"pause",2:"shot",6:"shot",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"})){
+      if(!down[k])continue;
+      const repeating=old[k]&&["up","down"].includes(command);
+      if(old[k]&&!repeating)continue;
+      if(repeating&&now<old.repeatAt){down.repeatAt=old.repeatAt;continue}
+      if(command==="up"||command==="down")down.repeatAt=now+(repeating?140:400);
+      if(command==="pause")goBack();
+      else if(active()){
+        if(command==="ok")launch();
+        else if(command==="shot")fire();
+        else mediaCommand(command);
+      }else if(command!=="shot")navigate(command);
+    }
+  }
+}
 window.onkeyup = (e) => keys.delete(e.code);
 window.onblur = () => keys.clear();
 document.onvisibilitychange = () => {
   if (document.hidden && active()) dialog("pause");
 };
-if (debug) {
-  const panel = $("debug");
-  panel.hidden = false;
-  panel.innerHTML =
-    '<select id="stage">' +
-    Array.from(
-      { length: 10 },
-      (_, i) => '<option value="' + (i + 1) + '">Fase ' + (i + 1) + "</option>",
-    ).join("") +
-    '</select><button onclick="start(false,Number($(\'stage\').value))">Carregar</button><button onclick="if(active())prepare()">Reiniciar fase</button><button onclick="start(false,1,true)">Vidro</button>' +
-    names
-      .map(
-        (n, i) =>
-          '<button onclick="if(active())grant(' + i + ')">' + n + "</button>",
-      )
-      .join("") +
-    '<span id="stats"></span>';
-}
-menu();

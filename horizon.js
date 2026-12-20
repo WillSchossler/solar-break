@@ -32,7 +32,7 @@ async function enterHorizon(preview=false){
   }catch(error){
     console.error(error);
     vrStage("erro-"+error.name);
-    vrMessage("VR indisponível ("+error.name+"). Conecte o Quest pelo Virtual Desktop, confira o OpenXR e abra Solar Break VR.bat no Brave.");
+    vrMessage(t("vrFail",{error:error.name}));
   }finally{
     $("vr").disabled=false;
   }
@@ -99,10 +99,10 @@ async function runHorizon(preview){
     for(const key in settings) if(Number.isFinite(saved?.[key])) settings[key]=saved[key];
   }catch{}
   const controls=[
-    ["Largura","width",2,5,.2," m"],["Distância","distance",1.6,5,.1," m"],
-    ["Altura","height",-1,1,.1," m"],["Opacidade","opacity",0,100,5,"%"],
-    ["Vibração","vibration",0,100,5,"%"],
-    ["Música • reação","response",0,100,5,"%"],["Qualidade","quality",0,2,1,""]
+    ["width","width",2,5,.2," m"],["distance","distance",1.6,5,.1," m"],
+    ["height","height",-1,1,.1," m"],["opacity","opacity",0,100,5,"%"],
+    ["vibration","vibration",0,100,5,"%"],
+    ["response","response",0,100,5,"%"],["quality","quality",0,2,1,""]
   ];
   function adjust(key,delta){
     const [,name,min,max,step]=controls[key];
@@ -170,7 +170,45 @@ async function runHorizon(preview){
     panel.visible=!hidden;
     if(hidden && url && music.paused)playMusic();
   }
+  let pending=null, page="";
+  const categories={general:["language"],video:["fx"],controls:["smoothing"],
+    audio:["muted","sfx","music","shuffle","prev","nextTrack","toggle"],powers:[0,2]};
+  function settingRows(){
+    if(page==="settings"){
+      return [...Object.keys(categories).map(id=>[t(id),()=>{page=id;indexVR=0}]),[t("back"),back]];
+    }
+    return [...categories[page].map(key=>{
+      function change(delta){
+        if(key==="language"){
+          const ids=["auto",...Object.keys(languages)];
+          setLanguage(ids[(ids.indexOf(preference)+delta+ids.length)%ids.length]);
+          if(state==="pause")dialog("pause");
+          return;
+        }
+        if(key==="prev"||key==="nextTrack"){changeTrack(key==="prev"?-1:1);return}
+        if(key==="toggle"){toggleMusic();return}
+        if(key==="music"){mediaCommand(delta>0?"up":"down");return}
+        if(typeof options[key]==="boolean")options[key]=!options[key];
+        else{
+          const [min,max]=ranges[key]||[0,100];
+          options[key]=clamp(options[key]+delta*(ranges[key]?1:5),min,max);
+        }
+        sync();save();
+      }
+      const value=key==="language"?languages[preference]||t("auto"):
+        typeof options[key]==="boolean"?t(options[key]?"on":"off"):
+        options[key]===undefined?"":options[key]+(key===0?" s":key===2?" "+t("balls"):"%");
+      return [(names[key]||t(key))+(value?"   ‹ "+value+" ›":""),()=>change(1),change];
+    }),[t("back"),back]];
+  }
+  function ask(fn){
+    if(state!=="pause"){fn();return}
+    pending=fn;indexVR=0;
+  }
   function back(){
+    if(page){page=page==="settings"?"":"settings";indexVR=0;return}
+    if(pending){pending=null;indexVR=0;return}
+    if(state==="next")return;
     if(hidden)contemplate();
     else if(tuning){tuning=false;indexVR=0}
     else if(active())dialog("pause");
@@ -183,33 +221,41 @@ async function runHorizon(preview){
     else cleanup();
   }
   function items(){
+    if(page)return settingRows();
+    if(pending)return [[t("cancel"),back],[t("discard"),()=>{const fn=pending;pending=null;fn()}]];
+    if(state==="next")return [[$("resume").textContent,()=>$("resume").click()]];
     if(tuning)return [...controls.map(([title,key,,,step,unit],i)=>{
       const v=settings[key];
-      const value=key==="quality"?["Econômico","Alto","Ultra"][v]:v.toFixed(step<1?1:0)+unit;
-      return [title+"   ‹ "+value+" ›",()=>adjust(i,1)];
-    }),["Voltar",back]];
+      const value=key==="quality"?[t("low"),t("high"),"Ultra"][v]:v.toFixed(step<1?1:0)+unit;
+      return [t(title)+"   ‹ "+value+" ›",()=>adjust(i,1)];
+    }),[t("back"),back]];
     const list=[];
-    if(state==="menu")list.push(["Clássico",()=>start(false)],["Infinito",()=>start(true)]);
+    if(state==="menu")list.push([t("classic"),()=>start(false)],[t("endless"),()=>start(true)]);
     else {
-      if(state==="pause"||state==="next")list.push([state==="pause"?"Continuar":"Próxima fase",()=>$("resume").click()]);
-      list.push(["Reiniciar",()=>start(infinite)],["Menu principal",menu]);
+      if(state==="pause"||state==="next")list.push([state==="pause"?t("resume"):t("next"),()=>$("resume").click()]);
+      list.push([t("restart"),()=>ask(()=>start(infinite))],[t("menu"),()=>ask(menu)]);
     }
-    list.push(["Contemplar ambiente",contemplate],["Ajustar painel e efeitos",()=>{tuning=true;indexVR=0}],
-      ["Sair do VR",exitVR]);
+    list.push([t("settings"),()=>{page="settings";indexVR=0}],[t("watch"),contemplate],[t("adjust"),()=>{tuning=true;indexVR=0}],
+      [t("exit"),exitVR]);
     return list;
   }
   function syncState(){
     if(state===lastState)return;
-    indexVR=0;tuning=false;lastState=state;
+    indexVR=0;tuning=false;page="";lastState=state;
     if(state==="ready"||state==="menu")sparks.length=fragments.count=0;
   }
   function action(command){
     syncState();
+    if((pending||page)&&command==="hide")return;
+    if(state==="next"&&command!=="ok")return;
+    if((hidden||active())&&["left","right","up","down"].includes(command)){
+      mediaCommand(command);return;
+    }
     if(command==="center"){center=true;return}
     if(command==="pause"){back();return}
     if(command==="hide"){contemplate();return}
     if(hidden){
-      if(command==="left"||command==="right")changeTrack(command==="left"?-1:1);
+
       if(command==="ok")contemplate();
       return;
     }
@@ -220,22 +266,23 @@ async function runHorizon(preview){
     }
     const list=items();
     if(command==="up"||command==="down")indexVR=(indexVR+list.length+(command==="up"?-1:1))%list.length;
+    if(page && ["left","right"].includes(command))list[indexVR]?.[2]?.(command==="left"?-1:1);
     if(tuning && indexVR<controls.length && ["left","right"].includes(command))adjust(indexVR,command==="left"?-1:1);
     if(command==="ok")list[indexVR]?.[1]();
   }
   function overlay(){
     if(active()||hidden)return;
     const list=items();
-    const title=tuning?"HORIZON":state==="menu"?"SOLAR BREAK":$("title").textContent;
+    const title=page?t(page):tuning?"HORIZON":state==="menu"?"SOLAR BREAK":$("title").textContent;
     box(295,25,690,670,"#090722ea",24,"#9471f5");
-    label(title.toUpperCase(),640,101,53,"#ff94cc");
-    label(tuning?"←  AJUSTAR  →":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff");
+    label(title.toUpperCase(),640,101,53,"#ff94cc","center",634);
+    label(tuning||page?"←  "+t("tune")+"  →":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff","center",640);
     list.forEach(([name],i)=>{
-      const y=tuning?159+i*56:182+i*59;
+      const y=tuning||list.length>7?159+i*56:182+i*59;
       if(indexVR===i)box(385,y,510,51,"#38285e",12,"#65ffff");
       const item=tuning && controls[i];
       const slider=item && item[5]==="%";
-      label(name,640,y+(slider?26:34),slider?22:25,indexVR===i?"#91ffff":"#e6dfff");
+      label(name,640,y+(slider?26:34),slider?22:25,indexVR===i?"#91ffff":"#e6dfff","center",480);
       if(slider){
         const x=465+350*settings[item[1]]/100;
         line(ctx,465,y+40,815,y+40,"#655886",4);
@@ -243,20 +290,24 @@ async function runHorizon(preview){
         box(x-6,y+34,12,12,"#a6ffff",6);
       }
     });
-    label("↑ ↓  Escolher    •    A / Enter  Confirmar    •    B / P  Pausa",640,632,18);
-    label("X / LT / F  Laser    •    Select / L3 (Quest) / R  Centralizar    •    Y / C  Contemplar",640,666,16,"#d2bffb");
+    if(state==="next")return;
+    label(t("vrNav"),640,632,18);
+    label(t("vrKeys"),640,666,16,"#d2bffb");
   }
   let buttons=new Map();
   function poll(now){
     const current=new Map();
-    axis=0;
+    axis=aimAxis=0;
     let direction="";
     function readPad(pad,hand,id){
       if(!pad)return;
       const xr=!!hand;
       const offset=xr && pad.axes.length>=4?2:0;
       const x=pad.axes[offset]||0,y=pad.axes[offset+1]||0;
-      if(Math.abs(x)>.16 && active()){
+      const right=xr&&hand==="right";
+      const aim=right?x:!xr?pad.axes[2]:0;
+      if(active()&&Math.abs(aim)>.16)aimAxis=aim;
+      if(!right&&Math.abs(x)>.16 && active()){
         const value=Math.sign(x)*(Math.abs(x)-.16)/.84;
         if(Math.abs(value)>Math.abs(axis))axis=value;
         haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
@@ -271,7 +322,10 @@ async function runHorizon(preview){
       const pressed=pad.buttons.map(b=>b.pressed);
       current.set(id,pressed);
       for(const [k,v] of Object.entries(mapping)){
-        if(pressed[k]&&!old[k]){
+        const volume=(active()||hidden)&&["up","down"].includes(v);
+        if(volume&&pressed[k]&&old[k]&&now<old.repeatAt)pressed.repeatAt=old.repeatAt;
+        if(pressed[k]&&(!old[k]||(volume&&now>=old.repeatAt))){
+          if(volume)pressed.repeatAt=now+(old[k]?140:400);
           haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
           action(v);
         }
@@ -290,9 +344,9 @@ async function runHorizon(preview){
     const command={KeyR:"center",KeyP:"pause",Escape:"pause",KeyC:"hide",Enter:"ok",
       Space:"ok",KeyF:"shot",ArrowUp:"up",ArrowDown:"down",
       ArrowLeft:"left",ArrowRight:"right"}[e.code];
-    if(!command || (active() && ["left","right"].includes(command)))return;
+    if(!command)return;
     e.preventDefault();e.stopImmediatePropagation();
-    if(!e.repeat)action(command);
+    if(!e.repeat||((active()||hidden)&&["up","down"].includes(command)))action(command);
   });
   listen("mousemove",e=>{
     if(!active()||axis||keyboardDirection())return;
@@ -302,12 +356,12 @@ async function runHorizon(preview){
   });
   listen("mousedown",e=>{
     e.preventDefault();
-    action(e.button===2?"shot":"ok");
+    action(e.button===1?"pause":e.button===2?(active()?"shot":"pause"):"ok");
   });
   listen("click",e=>{
     if(e.isTrusted){e.preventDefault();e.stopImmediatePropagation()}
   });
-  listen("wheel",e=>action(e.deltaY>0?"down":"up"));
+  listen("wheel",e=>active()?aimBy(-Math.sign(e.deltaY)*Math.PI/90):action(e.deltaY>0?"down":"up"));
   listen("contextmenu",e=>e.preventDefault());
   function cleanup(){
     if(ended)return;
@@ -322,6 +376,8 @@ async function runHorizon(preview){
     fragments.dispose();
     texture.dispose();
     renderer.dispose();
+    toastTexture.dispose();
+    aimAxis=0;
     window.horizon=null;
     $("vr").disabled=false;
     keys.clear();
@@ -330,9 +386,27 @@ async function runHorizon(preview){
     draw(last);
   }
   const controller={burst,pulse,get axis(){return axis},get opacity(){return settings.opacity/100}};
+  // A separate transparent surface also works while the board is hidden.
+  const toastTexture=new T.CanvasTexture(toast);
+  toastTexture.colorSpace=T.SRGBColorSpace;
+  toastTexture.generateMipmaps=false;
+  toastTexture.minFilter=T.LinearFilter;
+  const popup=new T.Mesh(new T.PlaneGeometry(.84,.3),
+    new T.MeshBasicMaterial({map:toastTexture,transparent:true,depthWrite:false}));
+  popup.renderOrder=3;
+  world.add(popup);
   function updatePanel(now){
+    popup.visible=paintToast(performance.now());
+    if(popup.visible){
+      toastTexture.needsUpdate=true;
+      popup.position.set(1.04,-.66,-2.1);
+      if(!hidden){
+        popup.position.set(settings.width*.32,settings.height-settings.width*.17,-settings.distance+.025);
+        popup.scale.setScalar(settings.width*.35);
+      }else popup.scale.setScalar(1);
+    }
     if(hidden){ last=now; return }
-    const key=[state,indexVR,tuning,settings.width,settings.distance,settings.height,
+    const key=[state,indexVR,tuning,!!pending,page,language,preference,page&&JSON.stringify(options),settings.width,settings.distance,settings.height,
       settings.opacity,settings.vibration,settings.response,settings.quality].join("/");
     if(!active() && key===panelKey){last=now;return}
     tick(now);
@@ -412,7 +486,7 @@ async function runHorizon(preview){
     }catch(error){
       console.error(error);
       vrStage("frame-error-"+error.name);
-      vrMessage("Erro de renderização VR • "+error.message);
+      vrMessage(t("renderFail")+" • "+error.message);
       exitVR();
     }
   }
@@ -434,7 +508,7 @@ async function runHorizon(preview){
       startupTimer=setTimeout(()=>{
         if(ended || frameCount>=10)return;
         vrStage("timeout-"+frameCount);
-        vrMessage("O visor não iniciou. Confira a última etapa VR na janela do servidor.");
+        vrMessage(t("timeout"));
         exitVR();
       },15000);
       if(!context.getContextAttributes()?.xrCompatible)await context.makeXRCompatible();
