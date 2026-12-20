@@ -186,9 +186,11 @@ function dialog(kind) {
   $("resume").onclick = () => {
     if (kind === "next") {
       if(performance.now()<advanceAfter)return;
+      const laserAmmo = timers[4];
       const shield = timers[5];
       level++;
       prepare();
+      timers[4] = laserAmmo;
       timers[5] = shield;
     } else resume();
   };
