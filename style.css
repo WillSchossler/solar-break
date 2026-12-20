@@ -259,3 +259,13 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:.16cqw sol
 #fields .eqRow input[aria-invalid=true]{border-color:#ff6688;color:#ff98ae}
 #fields .eqRow+button{margin:.8cqw 0 0;font-size:1.15cqw}
 #fields>p{font-size:1.12cqw;color:#c2bfdf;line-height:1.4;margin:0 0 .8cqw}
+
+#musicInvite{background:#07041d55}
+#musicInvite article{width:49cqw;padding:2.6cqw 3cqw;background:radial-gradient(ellipse at 50% 0%,#472052fa,#100c2afa 70%);box-shadow:0 1.5cqw 5cqw #060218bc}
+#musicInvite h2{font-size:2.6cqw;margin:1.2cqw 0 .7cqw;color:#fff2fd}
+#musicInvite p{font-size:1.42cqw;line-height:1.5;margin:0 auto 1.5cqw;max-width:36cqw;color:#e2daf7}
+#musicInvite .later{font-size:1.12cqw;margin-top:1.3cqw;color:#bcb6da}
+#chooseMusic{color:#a1ffff;border-color:#5bd9e3;background:#123050}
+#chooseMusic:is(:hover,:focus-visible){background:#194566;box-shadow:0 0 1.3cqw #30deff40}
+.soundmark{display:flex;align-items:center;justify-content:center;height:3.5cqw;gap:.32cqw}
+.soundmark i{width:.4cqw;border-radius:1cqw;background:linear-gradient(#ffb482,#ff57b9 48%,#a479ff)}

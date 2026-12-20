@@ -20,6 +20,16 @@
     </div>
     <div id="vrStatus" role="status" hidden></div>
   </section>
+  <section id="musicInvite" hidden role="dialog" aria-labelledby="musicTitle" aria-describedby="musicDescription">
+    <article>
+      <div class="soundmark" aria-hidden="true"><i style="height:12%"></i><i style="height:24%"></i><i style="height:50%"></i><i style="height:32%"></i><i style="height:76%"></i><i style="height:48%"></i><i style="height:100%"></i><i style="height:48%"></i><i style="height:76%"></i><i style="height:32%"></i><i style="height:50%"></i><i style="height:24%"></i><i style="height:12%"></i></div>
+      <h2 id="musicTitle" data-t="musicTitle"></h2>
+      <p id="musicDescription" data-t="musicDescription"></p>
+      <button id="chooseMusic" data-t="chooseMusic"></button>
+      <button onclick="menu()" data-t="cancel"></button>
+      <div class="later" data-t="musicLater"></div>
+    </article>
+  </section>
   <section id="seed" hidden>
     <article>
       <h2 data-t="endless"></h2>

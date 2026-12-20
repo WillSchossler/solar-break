@@ -157,6 +157,18 @@ const restored=dbReady.then(db=>new Promise((resolve,reject)=>{
   }catch{}
   selectTrack(index);
 }).catch(storageError);
+// Wait for both the initial menu and IndexedDB before inviting the player.
+document.addEventListener("DOMContentLoaded",async()=>{
+  await restored;
+  if(tracks.length||storageFailed||$("home").hidden||$("vr").disabled||
+     window.horizon||debug||location.hash==="#preview")return;
+  view("musicInvite");
+  $("chooseMusic").focus({preventScroll:true});
+},{once:true});
+$("chooseMusic").onclick=()=>{
+  menu();
+  $("files").click();
+};
 $("files").onchange=async e=>{
   const files=Array.from(e.target.files);
   e.target.value="";
