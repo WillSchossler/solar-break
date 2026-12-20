@@ -1,18 +1,8 @@
-let analyser, spectrum;
 function vrStage(stage){
   console.info("Horizon",stage);
   // The launcher's request log remains visible even if the tab stops responding.
   if(location.hostname==="127.0.0.1")
     fetch("/index.html?VR="+encodeURIComponent(stage),{method:"HEAD",cache:"no-store"}).catch(()=>{});
-}
-function connectMusic(){
-  if (!audio || analyser) return;
-  const source=musicVisuals.musicBus();
-  analyser=audio.createAnalyser();
-  analyser.fftSize=2048;
-  analyser.smoothingTimeConstant=.84;
-  source.connect(analyser);
-  spectrum=new Uint8Array(analyser.frequencyBinCount);
 }
 function vrMessage(message){
   $("vrStatus").hidden=false;
@@ -26,7 +16,6 @@ async function enterHorizon(preview=false){
     if(!preview && !navigator.xr) throw Error("WebXR indisponível");
     $("vrStatus").hidden=true;
     vrStage("01-WebGL");
-    connectMusic();
     await runHorizon(preview);
   }catch(error){
     console.error(error);
@@ -92,16 +81,21 @@ async function runHorizon(preview){
   frame.renderOrder=1;
   frame.position.z=.0001;
   panel.add(frame);
-  const settings={distance:2.5,width:3.6,height:-.3,opacity:70,response:55,quality:1,vibration:25};
+  const settings={distance:2.5,width:3.6,height:-.3,opacity:70,response:100,quality:1,vibration:25};
+  for(const [key,[,amount]] of Object.entries(visualRoutes))settings[key]=amount;
+  function persist(){
+    try{localStorage.setItem("solar-horizon",JSON.stringify(settings))}catch{}
+  }
   try{
     const saved=JSON.parse(localStorage.getItem("solar-horizon"));
     for(const key in settings) if(Number.isFinite(saved?.[key])) settings[key]=saved[key];
   }catch{}
+  for(const key of Object.keys(visualRoutes))settings[key]=clamp(settings[key],0,200);
   const controls=[
     ["width","width",2,5,.2," m"],["distance","distance",1.6,5,.1," m"],
     ["height","height",-1,1,.1," m"],["opacity","opacity",0,100,5,"%"],
     ["vibration","vibration",0,100,5,"%"],
-    ["response","response",0,100,5,"%"],["quality","quality",0,2,1,""]
+    ["response","response",0,200,5,"%"],["quality","quality",0,2,1,""]
   ];
   function adjust(key,delta){
     const [,name,min,max,step]=controls[key];
@@ -110,13 +104,13 @@ async function runHorizon(preview){
     if(delta && name==="vibration")pulse(.8);
     panel.scale.setScalar(settings.width);
     panel.position.set(0,settings.height,-settings.distance);
-    if(delta)try{localStorage.setItem("solar-horizon",JSON.stringify(settings))}catch{}
+    if(delta)persist();
   }
   controls.forEach((_,i)=>adjust(i,0));
   let center=true, hidden=false, tuning=false, indexVR=0, lastState="", ended=false;
   let panelKey="", frameCount=0, startupTimer;
-  let axis=0, previous=0, nav=0, haptic, volumeTime=0;
-  const levels=[0,0,0];
+  let axis=0, previous=0, nav=0, haptic;
+  let boost=1;
   const sparks=[];
   const shardShape=new T.OctahedronGeometry(.004);
   const fragments=new T.InstancedMesh(shardShape,new T.MeshBasicMaterial(),360);
@@ -170,13 +164,66 @@ async function runHorizon(preview){
     if(hidden && url && music.paused)playMusic();
   }
   let pending=null, page="";
-  const categories={general:["language"],video:["fx"],controls:["smoothing"],
+  const channels=Object.keys(visualRoutes);
+  const categories={general:["language"],video:["fx","reactive",...channels.map(k=>k+"Band")],
+    amplitude:channels,equalizer:spectrumBands.map(([name])=>name),
+    controls:["smoothing","stickSpeed","xrButtons"],
     audio:["muted","sfx","music","shuffle","prev","nextTrack","toggle"],powers:[0,2]};
+  const xrNames=["LT","X","Y","RT","A","B"];
+  const xrCommands=["laser","laser","hide","ok","ok","pause"];
+  const xrLabels={laser:"p4",hide:"watch",ok:"launch",pause:"pause"};
+  let xrMap=xrCommands.slice();
+  try{
+    const stored=JSON.parse(localStorage.getItem("solar-xr-buttons"));
+    if(Array.isArray(stored)&&stored.length===xrCommands.length&&stored.every(v=>xrCommands.includes(v))&&stored.slice().sort().join()===xrCommands.slice().sort().join())xrMap=stored;
+  }catch{}
+  function setPage(id){page=id;indexVR=0}
+  const link=id=>[t(id),()=>setPage(id)];
+  const adjustRow=(name,value,change)=>[name+"   < "+value+" >",()=>change(1),change];
   function settingRows(){
-    if(page==="settings"){
-      return [...Object.keys(categories).map(id=>[t(id),()=>{page=id;indexVR=0}]),[t("back"),back]];
+    const done=[t("back"),back];
+    if(page==="settings")return [...Object.keys(categories).map(link),done];
+    if(page==="xrButtons"){
+      const rows=xrNames.map((name,i)=>adjustRow(name,t(xrLabels[xrMap[i]]),delta=>{
+        let j=i;
+        do{j=(j+delta+xrMap.length)%xrMap.length}while(xrMap[i]===xrMap[j]);
+        [xrMap[i],xrMap[j]]=[xrMap[j],xrMap[i]];
+        try{localStorage.setItem("solar-xr-buttons",JSON.stringify(xrMap))}catch{}
+      }));
+      return [...rows,[t("resetMap"),()=>{
+        xrMap=xrCommands.slice();
+        try{localStorage.removeItem("solar-xr-buttons")}catch{}
+      }],done];
+    }
+    if(page==="amplitude")return [...channels.map(key=>adjustRow(t(key),settings[key]+"%",delta=>{
+      settings[key]=clamp(settings[key]+delta*5,0,200);
+      persist();
+    })),done];
+    if(page==="equalizer")return [...spectrumBands.map(([name])=>[
+      t(name)+"   "+options[name+"Lo"]+"–"+options[name+"Hi"]+" Hz",()=>setPage(name)
+    ]),[t("eqReset"),()=>{
+      for(const [name] of spectrumBands)for(const suffix of ["Lo","Hi"])
+        options[name+suffix]=defaults[name+suffix];
+      musicVisuals.retune();save();
+    }],done];
+    if(spectrumBands.some(([name])=>name===page)){
+      const lo=page+"Lo",hi=page+"Hi";
+      return [...[lo,hi].map(key=>adjustRow(t(key===lo?"eqLow":"eqHigh"),options[key],delta=>{
+        const n=options[key];
+        const step=n<=200?1:n<=500?5:n<=2000?25:100;
+        options[key]=clamp(n+delta*step,key===lo?20:options[lo]+1,key===lo?options[hi]-1:20000);
+        musicVisuals.retune();save();
+      })),done];
     }
     return [...categories[page].map(key=>{
+      if(key==="xrButtons")return link(key);
+      if(String(key).endsWith("Band")){
+        const [name]=spectrumBands[options[key]];
+        return adjustRow(t(key),t(name),delta=>{
+          options[key]=(options[key]+delta+spectrumBands.length)%spectrumBands.length;save();
+        });
+      }
+
       function change(delta){
         if(key==="language"){
           const ids=["auto",...Object.keys(languages)];
@@ -190,7 +237,7 @@ async function runHorizon(preview){
         if(typeof options[key]==="boolean")options[key]=!options[key];
         else{
           const [min,max]=ranges[key]||[0,100];
-          options[key]=clamp(options[key]+delta*(ranges[key]?1:5),min,max);
+          options[key]=clamp(options[key]+delta*(key==="stickSpeed"?5:ranges[key]?1:5),min,max);
         }
         sync();save();
       }
@@ -205,7 +252,12 @@ async function runHorizon(preview){
     pending=fn;indexVR=0;
   }
   function back(){
-    if(page){page=page==="settings"?"":"settings";indexVR=0;return}
+    if(page){
+      if(page==="xrButtons")setPage("controls");
+      else if(spectrumBands.some(([name])=>name===page))setPage("equalizer");
+      else setPage(page==="settings"?"":"settings");
+      return;
+    }
     if(pending){pending=null;indexVR=0;return}
     if(state==="next")return;
     if(hidden)contemplate();
@@ -282,7 +334,7 @@ async function runHorizon(preview){
       const slider=item && item[5]==="%";
       label(name,640,y+(slider?26:34),slider?22:25,indexVR===i?"#91ffff":"#e6dfff","center",480);
       if(slider){
-        const x=465+350*settings[item[1]]/100;
+        const x=465+350*(settings[item[1]]-item[2])/(item[3]-item[2]);
         line(ctx,465,y+40,815,y+40,"#655886",4);
         line(ctx,465,y+40,x,y+40,"#b586ff",4);
         box(x-6,y+34,12,12,"#a6ffff",6);
@@ -290,7 +342,7 @@ async function runHorizon(preview){
     });
     if(state==="next")return;
     label(t("vrNav"),640,632,18);
-    label(t("vrKeys"),640,666,16,"#d2bffb");
+    label(t(page==="xrButtons"?"xrHint":"vrKeys"),640,666,16,"#d2bffb","center",640);
   }
   let buttons=new Map();
   function poll(now){
@@ -315,14 +367,35 @@ async function runHorizon(preview){
         else if(Math.abs(x)>.6)direction=x<0?"left":"right";
       }
       const old=buttons.get(id)||[];
-      const mapping=xr?(hand==="left"?{3:"center",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
-        {0:"ok",1:"pause",3:"hide",7:"ok",8:"center",9:"pause",12:"up",13:"down",14:"left",15:"right"};
       const pressed=pad.buttons.map(b=>b.pressed);
       current.set(id,pressed);
-      if(!xr||hand==="left"){
-        if(laserAim?.source===id)haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
-        laserPad(id,pressed,old,xr);
+      // In-game remaps never remove the fixed menu confirm/back buttons.
+      if(active()&&!hidden){
+        const commands=xr?(right?{0:xrMap[3],4:xrMap[4],5:xrMap[5]}:
+          {0:xrMap[0],3:"center",4:xrMap[1],5:xrMap[2]}):null;
+        const mapped=i=>xr?commands[i]:bindingFor("Pad"+i);
+        const laser=list=>list.some((v,i)=>v&&["laser","p4"].includes(mapped(i)));
+        if(laser(pressed)&&!laser(old))holdLaser(id);
+        if(!laser(pressed)&&laser(old))releaseLaser(id);
+        for(let i=0;i<pressed.length;i++){
+          if(!pressed[i])continue;
+          const cmd=mapped(i);
+          if(old[i]){
+            if(cmd!=="louder"&&cmd!=="quieter")continue;
+            if(now<old.repeatAt){pressed.repeatAt=old.repeatAt;continue}
+          }
+          if(cmd==="louder"||cmd==="quieter")pressed.repeatAt=now+(old[i]?140:400);
+          if(cmd==="laser"||cmd==="p4")continue;
+          haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
+          if(cmd==="muted")mute();
+          else if(mediaActions[cmd])mediaCommand(mediaActions[cmd]);
+          else if(cmd)action(cmd==="launch"?"ok":cmd);
+          else if(!xr&&(i===3||i===8))action(i===3?"hide":"center");
+        }
+        return;
       }
+      const mapping=xr?(hand==="left"?{3:"center",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
+        {0:"ok",1:"pause",3:"hide",7:"ok",8:"center",9:"pause",12:"up",13:"down",14:"left",15:"right"};
       for(const [k,v] of Object.entries(mapping)){
         const volume=["up","down"].includes(v);
         if(volume&&pressed[k]&&old[k]&&now<old.repeatAt)pressed.repeatAt=old.repeatAt;
@@ -370,6 +443,7 @@ async function runHorizon(preview){
   function cleanup(){
     if(ended)return;
     ended=true;
+    laserAim=null;
     clearTimeout(startupTimer);
     events.abort();
     if(session && requestId !== undefined)session.cancelAnimationFrame(requestId);
@@ -382,6 +456,7 @@ async function runHorizon(preview){
     renderer.dispose();
     toastTexture.dispose();
     aimAxis=0;
+    musicVisuals.reset();
     window.horizon=null;
     $("vr").disabled=false;
     keys.clear();
@@ -389,7 +464,7 @@ async function runHorizon(preview){
     last=performance.now();accumulator=0;
     draw(last);
   }
-  const controller={burst,pulse,get axis(){return axis},get opacity(){return settings.opacity/100}};
+  const controller={burst,pulse,get axis(){return axis*options.stickSpeed/100},get opacity(){return settings.opacity/100}};
   // A separate transparent surface also works while the board is hidden.
   const toastTexture=new T.CanvasTexture(toast);
   toastTexture.colorSpace=T.SRGBColorSpace;
@@ -410,7 +485,7 @@ async function runHorizon(preview){
       }else popup.scale.setScalar(1);
     }
     if(hidden){ last=now; return }
-    const key=[state,indexVR,tuning,!!pending,page,language,preference,page&&JSON.stringify(options),settings.width,settings.distance,settings.height,
+    const key=[state,indexVR,tuning,!!pending,page,language,preference,page&&JSON.stringify(options),page&&JSON.stringify(settings),page&&xrMap.join(),settings.width,settings.distance,settings.height,
       settings.opacity,settings.vibration,settings.response,settings.quality].join("/");
     if(!active() && key===panelKey){last=now;return}
     tick(now);
@@ -459,19 +534,11 @@ async function runHorizon(preview){
     syncState();
     updatePanel(now);
     animateSparks(dt);
-    if(now-volumeTime>=33){
-      volumeTime=now;
-      const gain=options.fx && analyser && !music.paused && !options.muted?settings.response/100:0;
-      if(gain)analyser.getByteFrequencyData(spectrum);
-      const bands=[1,10,90,420];
-      for(let i=0;i<3;i++){
-        let sum=0;
-        if(gain)for(let j=bands[i];j<bands[i+1];j++)sum+=spectrum[j];
-        levels[i]+=(gain*sum/(255*(bands[i+1]-bands[i]))-levels[i])*.34;
-      }
-    }
-    const combo=options.fx && active()?Math.max(0,...balls.map(b=>multiplier(b.chain)-1))/4:0;
-    landscape(now/1000,...levels,settings.quality,combo);
+    // One spectrum sample for both eyes. Ease into the stronger view mode.
+    boost+=((hidden?1.6:1)-boost)*(-Math.expm1(-dt/.28));
+    musicVisuals.update(now,hidden,settings,boost);
+    landscape(now/1000,musicVisuals.signals,musicVisuals.waves,
+      settings.response*settings.grid*boost/10000,settings.quality);
     if(!frameCount)vrStage("06b-desenhar");
     if(session)renderEyes(pose);
     else renderer.render(scene,camera);
@@ -538,6 +605,7 @@ async function runHorizon(preview){
       }
       size();listen("resize",size);
     }
+    musicVisuals.reset();
     window.horizon=controller;
     if(session){
       requestId=session.requestAnimationFrame(onFrame);

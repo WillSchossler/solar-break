@@ -1,7 +1,7 @@
 const W = 1280,
   H = 720,
   topEdge = 65,
-  base = 651,
+  base = 651, paddleHeight = 18,
   R = 9,
   bw = 78,
   bh = 29;
@@ -209,8 +209,8 @@ function speed() {
   if (infinite || phase === 20) return 420 + phase * 19;
   return 450.4 + (level - 1) * 24;
 }
-function angleAt(x) {
-  const a = clamp((x - paddle.x) / (paddle.w / 2), -1, 1) * 1.14;
+function angleAt(x,center=paddle.x) {
+  const a = clamp((x - center) / (paddle.w / 2), -1, 1) * 1.14;
   return Math.abs(a) < 0.08 ? (a < 0 ? -0.08 : 0.08) : a;
 }
 function nextLaunchBall() {
@@ -352,27 +352,7 @@ function advance(b, dt) {
     window.horizon?.pulse(.3);
     beep(270, 210, 0.05);
   }
-  if (
-    b.dy > 0 &&
-    b.y >= base - R &&
-    b.y <= base &&
-    Math.abs(b.x - paddle.x) <= paddle.w / 2 + R
-  ) {
-    b.y = base - R;
-    const angle = angleAt(b.x);
-    b.dx = Math.sin(angle);
-    b.dy = -Math.cos(angle);
-    b.chain = 0;
-    window.horizon?.pulse(.8);
-    beep(310, 590, 0.12);
-    if (timers[3]) {
-      timers[3]--;
-      b.held = true;
-      b.aimed = false;
-      b.offset = b.x - paddle.x;
-      b.angle = angle;
-    }
-  }
+  catchPaddle(b);
   if (timers[5] && b.dy > 0 && b.y >= 679) {
     timers[5]--;
     window.horizon?.pulse(1);
@@ -411,11 +391,37 @@ function advance(b, dt) {
     b.dy = Math.sign(dy || -1) * Math.cos(angle);
   }
 }
+// Sweep the whole paddle between pointer samples. Only descending balls
+// can be rescued, and only until the ball clears the underside.
+function catchPaddle(b,old=paddle.x){
+  if(b.held||b.dy<=0||b.y<base-R||b.y>=base+paddleHeight+R)return;
+  const reach=paddle.w/2+R;
+  if(b.x<Math.min(old,paddle.x)-reach||b.x>Math.max(old,paddle.x)+reach)return;
+  // A complete pass uses the leading edge at contact, not the far edge at rest.
+  const center=Math.abs(b.x-paddle.x)<=reach?paddle.x:clamp(old,b.x-reach,b.x+reach);
+  b.y = base - R;
+  const angle = angleAt(b.x,center);
+  b.dx = Math.sin(angle);
+  b.dy = -Math.cos(angle);
+  b.chain = 0;
+  window.horizon?.pulse(.8);
+  beep(310, 590, 0.12);
+  if (timers[3]) {
+    timers[3]--;
+    b.held = true;
+    b.aimed = false;
+    b.offset = clamp(b.x-center,R-paddle.w/2,paddle.w/2-R);
+    b.x = paddle.x + b.offset;
+    b.angle = angle;
+  }
+}
 function positionPaddle(x) {
   const old = paddle.x;
   paddle.x = clamp(x, paddle.w / 2, W - paddle.w / 2);
   for (const b of balls)
-    if (b.held) {
+    if (!b.held) {
+      if(state==="play")catchPaddle(b,old);
+    } else {
       b.offset = clamp(b.offset, R - paddle.w / 2, paddle.w / 2 - R);
       b.x = paddle.x + b.offset;
       b.trail.length = 0;

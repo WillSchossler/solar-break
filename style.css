@@ -252,3 +252,10 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:.16cqw sol
 #bindings>button{margin:1cqw 0;color:#92f3ff;padding:.6cqw 1cqw}
 #mapHint{position:sticky;top:-1.7cqw;padding:.6cqw;background:#21183e;color:#a0faff;z-index:2;font-size:1.05cqw}
 #help .keys b{max-width:75%;text-align:right}
+
+#fields .eqRow{display:grid;grid-template-columns:1fr 12cqw 12cqw;align-items:center;gap:1cqw;border-bottom:1px solid #393458;padding:.2cqw 0}
+#fields .eqRow:first-of-type{color:#90edff;font-size:1.12cqw}
+#fields .eqRow input{width:100%;margin:.18cqw 0;padding:.4cqw .8cqw;font:1.32cqw monospace;color:#a0faff}
+#fields .eqRow input[aria-invalid=true]{border-color:#ff6688;color:#ff98ae}
+#fields .eqRow+button{margin:.8cqw 0 0;font-size:1.15cqw}
+#fields>p{font-size:1.12cqw;color:#c2bfdf;line-height:1.4;margin:0 0 .8cqw}

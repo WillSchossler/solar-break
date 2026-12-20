@@ -3,20 +3,25 @@ function buildLandscape(world) {
   const T = THREE;
   const rng = randomFor("horizon-sunset");
   const uniforms = {
-    clock: {value: 0}, bass: {value: 0}, high: {value: 0}, combo: {value: 0}
+    clock: {value: 0}, sunPower:{value:0}, high:{value:0}, horizonPower:{value:0},
+    peakPower:{value:0},count:{value:0},
+    packets:{value:Array.from({length:7},()=>new T.Vector3())}
   };
-  function surface(geometry, fragmentShader) {
+  function surface(geometry, fragmentShader, deform="") {
     const mesh = new T.Mesh(geometry, new T.ShaderMaterial({
       uniforms, side:T.DoubleSide,
       vertexShader: `
         varying vec3 pos;
+        uniform int count;
+        uniform vec3 packets[7];
         void main(){
           pos = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+          ${deform}
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(pos,1.);
         }`,
       fragmentShader: `
         varying vec3 pos;
-        uniform float clock, bass, high, combo;
+        uniform float clock, sunPower, horizonPower;
         void main(){
           ${fragmentShader}
           #include <colorspace_fragment>
@@ -32,7 +37,8 @@ function buildLandscape(world) {
     float glow=exp(-max(0.,r-.35)*7.)*smoothstep(0.,.7,-d.z);
     vec3 sky=mix(vec3(.001,.001,.012),vec3(.21,.012,.33),exp(-abs(d.y)*6.));
     float breath=sin(clock*.46);
-    sky+=glow*vec3(.38,.024,.07)*(.9+breath*.09+bass*.5);
+    sky+=glow*vec3(.38,.024,.07)*(.9+breath*.09+sunPower*.58);
+    sky+=vec3(.28,.024,.16)*horizonPower*exp(-abs(d.y)*12.);
     float h=clamp(uv.y/.76+.5,0.,1.);
     float stripe=uv.y*19.-clock*.075+.035*sin(uv.x*14.+clock*.72);
     float aa=max(fwidth(stripe)*.6,.002);
@@ -48,20 +54,36 @@ function buildLandscape(world) {
     }
     gl_FragColor=vec4(sky,1.);
   `);
-  const floor = surface(new T.PlaneGeometry(180,180), `
+  // A logarithmic mesh gives the viewer dense sampling nearby without
+  // spending vertices at the distant edge. Displace only the vertical axis.
+  const ground=new T.PlaneGeometry(2,2,160,160);
+  const attr=ground.attributes.position;
+  const spread=v=>Math.sinh(v*3.6)*90/Math.sinh(3.6);
+  for(let i=0;i<attr.count;i++)attr.setXY(i,spread(attr.getX(i)),spread(attr.getY(i)));
+  const floor = surface(ground, `
     vec2 p=pos.xy/1.25;
     vec2 width=max(fwidth(p),vec2(.0001));
     vec2 g=abs(fract(p-.5)-.5)/width;
     float line=1.-smoothstep(.2,1.3,min(g.x,g.y));
     float dist=length(p);
-    float wave=pow(.5+.5*cos(dist*1.6-clock*2.),8.);
-    vec3 ink=mix(vec3(.18,.025,.7),vec3(1.,.025,.48),wave*(.3+bass*.4+combo*.24));
-    gl_FragColor=vec4(mix(vec3(.004,.002,.025)+ink*line*(.55+bass*.6),
+    float crest=smoothstep(.0,.35,pos.z);
+    vec3 ink=mix(vec3(.18,.025,.7),vec3(1.,.025,.48),crest);
+    gl_FragColor=vec4(mix(vec3(.004,.002,.025)+ink*line*(.55+crest*.7),
       vec3(.12,.012,.18),smoothstep(6.,47.,dist)),1.);
+  `, `
+    float r=length(position.xy);
+    float sum=0.;
+    // Each pulse begins at the horizon and decelerates towards the viewer.
+    for(int i=0;i<7;i++){
+      if(i>=count)break;
+      float d=(r-packets[i].x)*packets[i].y;
+      if(abs(d)<3.5)sum+=packets[i].z*(1.-1.5*d*d)*exp(-d*d);
+    }
+    float envelope=smoothstep(3.,8.,r)*(1.-smoothstep(32.,50.,r));
+    pos.z=.68*envelope*sum/(.85+abs(sum));
   `);
   floor.rotation.x=-Math.PI/2;
   floor.position.y=-2.2;
-  const ridges=[];
   for(let layer=0;layer<3;layer++){
     const verts=[], indices=[];
     const segments=112, radius=44-layer*10;
@@ -81,6 +103,15 @@ function buildLandscape(world) {
     }
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));
+    // Only local maxima of the top ring move. Share the weight across
+    // adjacent faces before expanding indices for the wireframe.
+    const weights=new Float32Array(segments*3);
+    for(let i=0;i<segments;i++){
+      const y=verts[i*9+1];
+      if(y>verts[((i+segments-1)%segments)*9+1]&&y>verts[((i+1)%segments)*9+1])
+        weights[i*3]=Math.max(0,y)*.23*(1-layer*.12);
+    }
+    geo.setAttribute("lift",new T.BufferAttribute(weights,1));
     geo.setIndex(indices);
     // Shade the edges inside each opaque triangle, in pixel units per eye.
     const faces=geo.toNonIndexed();
@@ -88,17 +119,21 @@ function buildLandscape(world) {
     for(let i=0;i<indices.length;i++)bary[i*3+i%3]=1;
     faces.setAttribute("bary",new T.BufferAttribute(bary,3));
     const intensity={value:.34};
-    ridges.push(intensity);
+    geo.dispose();
     world.add(new T.Mesh(faces,new T.ShaderMaterial({
       side:T.DoubleSide,
-      uniforms:{intensity,baseColor:{value:new T.Color([0x56265e,0x301747,0x150f32][layer])},
+      uniforms:{intensity,peakPower:uniforms.peakPower,baseColor:{value:new T.Color([0x56265e,0x301747,0x150f32][layer])},
         neon:{value:new T.Color(layer===2?0x8c62ff:0xff74db)}},
       vertexShader:`
         attribute vec3 bary;
+        attribute float lift;
+        uniform float peakPower;
         varying vec3 coords;
         void main(){
           coords=bary;
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          vec3 point=position;
+          point.y+=lift*peakPower;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(point,1.);
         }`,
       fragmentShader:`
         varying vec3 coords;
@@ -144,12 +179,19 @@ function buildLandscape(world) {
     color:0xffacf2,size:.019,transparent:true,depthWrite:false,opacity:.55
   }));
   world.add(dust);
-  return (time,low,mid,treble,quality,combo)=>{
+  return (time,signal,waves,gain,quality)=>{
     uniforms.clock.value=options.fx?time:0;
-    uniforms.bass.value=low;
-    uniforms.high.value=treble;
-    uniforms.combo.value=combo;
-    for(const ridge of ridges)ridge.value=.34+mid*.28+combo*.18;
+    uniforms.sunPower.value=Math.max(0,signal.glow);
+    uniforms.horizonPower.value=Math.max(0,signal.skyline);
+    uniforms.high.value=Math.max(0,signal.sparkle);
+    uniforms.peakPower.value=signal.peaks;
+    uniforms.count.value=waves.length;
+    for(let i=0;i<waves.length;i++){
+      const age=Math.max(0,time-waves[i].start);
+      const radius=48*Math.exp(-2.75*age);
+      const fade=Math.min(1,age*12)*Math.min(1,Math.max(0,(1.12-age)*7));
+      uniforms.packets.value[i].set(radius,1/(1.1+radius*.135),waves[i].strength*gain*fade);
+    }
     dust.visible=options.fx;
     dust.rotation.y=time*.009;
     dust.position.y=.25*Math.sin(time*.33);

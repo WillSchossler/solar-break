@@ -28,6 +28,10 @@ const ranges = [
   ,
   [2, 5, 3],
 ];
+for(const [name,lo,hi] of spectrumBands){
+  defaults[name+"Lo"]=lo;defaults[name+"Hi"]=hi;
+  ranges[name+"Lo"]=[20,19999];ranges[name+"Hi"]=[21,20000];
+}
 ranges.intensity=[0,200];
 for(const [key,[band,amount]] of Object.entries(visualRoutes)){
   defaults[key+"Band"]=band;
@@ -58,6 +62,11 @@ try {
       options[k] = v;
   }
 } catch {}
+for(const [name] of spectrumBands){
+  if(options[name+"Lo"]>=options[name+"Hi"]){
+    options[name+"Lo"]=defaults[name+"Lo"];options[name+"Hi"]=defaults[name+"Hi"];
+  }
+}
 function save() {
   try {
     localStorage.setItem("solar-break-v2", JSON.stringify(options));
@@ -109,6 +118,7 @@ function mute() {
 function resetOptions() {
   resetBindings();
   options = { ...defaults, classic: options.classic, endless: options.endless };
+  musicVisuals.retune();
   fields();
   sync();
   save();
@@ -157,7 +167,7 @@ function translate(){
     });
   });
   $("tabs").replaceChildren();
-  for(const [id,glyph] of [["general","◎"],["video","▣"],["controls","✥"],["audio","♫"],["powers","✦"]]){
+  for(const [id,glyph] of [["general","◎"],["video","▣"],["controls","✥"],["audio","♫"],["equalizer","≋"],["powers","✦"]]){
     const tab=document.createElement("button");
     tab.dataset.tab=id;
     tab.textContent=glyph+"   "+t(id);
@@ -197,13 +207,14 @@ function fields(){
   $("powers").hidden=category!=="powers";
   $("bindings").hidden=category!=="controls";
   $("fields").replaceChildren();
+  if(category==="equalizer")return equalizerFields();
   const groups={general:["language"],video:["resolution","fx","fullscreen",...visualFields],controls:["smoothing","stickSpeed"],
     audio:["muted","sfx","music","shuffle"],powers:[0,2]};
   for(const key of groups[category]){
     const row=document.createElement("label"),group=document.createElement("span"),out=document.createElement("span");
     row.textContent=names[key]||t(key);
     const choices=String(key).endsWith("Band")?
-      spectrumBands.map(([name,lo,hi])=>t(name)+" · "+lo+"–"+hi+" Hz"):
+      spectrumBands.map(([name])=>t(name)+" · "+options[name+"Lo"]+"–"+options[name+"Hi"]+" Hz"):
       key==="language"?{auto:t("auto"),...languages}:
       key==="resolution"?{720:"HD · 1280×720",1080:"Full HD · 1920×1080",1440:"QHD · 2560×1440"}:null;
     const el=document.createElement(choices?"select":"input");
@@ -254,4 +265,59 @@ function debugPanel(){
   names.forEach((name,i)=>add(name,()=>active()&&grant(i)));
   const stats=document.createElement("span");
   stats.id="stats";panel.append(stats);
+}
+
+function equalizerFields(){
+  const box=$("fields");
+  const note=document.createElement("p");
+  note.textContent=t("eqHelp");
+  const header=document.createElement("div");
+  header.className="eqRow";
+  for(const name of ["",t("eqLow"),t("eqHigh")]){
+    const span=document.createElement("span");
+    span.textContent=name;header.append(span);
+  }
+  box.append(note,header);
+  spectrumBands.forEach(([name],i)=>{
+    const row=document.createElement("div");
+    row.className="eqRow";
+    const title=document.createElement("span");
+    title.textContent=t(name);row.append(title);
+    const inputs=["Lo","Hi"].map((suffix,j)=>{
+      const input=document.createElement("input");
+      input.type="number";input.step=1;input.id=name+suffix;
+      input.setAttribute("aria-label",t(name)+" · "+t(j?"eqHigh":"eqLow"));
+      input.value=options[input.id];
+      input.onfocus=()=>input.select();
+      input.oninput=()=>{
+        const valid=Number.isInteger(input.valueAsNumber)&&input.validity.valid;
+        input.setAttribute("aria-invalid",!valid);
+        if(!valid)return;
+        options[input.id]=input.valueAsNumber;
+        limits();musicVisuals.retune();save();
+      };
+      input.onblur=()=>{
+        input.value=options[input.id];
+        input.removeAttribute("aria-invalid");
+      };
+      input.onkeydown=e=>{
+        if(e.key==="Enter")input.blur();
+      };
+      row.append(input);return input;
+    });
+    function limits(){
+      const [lo,hi]=inputs;
+      lo.min=20;lo.max=options[hi.id]-1;
+      hi.min=options[lo.id]+1;hi.max=20000;
+    }
+    limits();box.append(row);
+  });
+  const reset=document.createElement("button");
+  reset.textContent=t("eqReset");
+  reset.onclick=()=>{
+    for(const [name] of spectrumBands)
+      for(const suffix of ["Lo","Hi"])options[name+suffix]=defaults[name+suffix];
+    musicVisuals.retune();save();fields();
+  };
+  box.append(reset);
 }

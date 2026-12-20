@@ -110,18 +110,6 @@ function terrain(c,scale,home,signal,time=0){
       c.lineTo(x+(x<640?90:-90),horizon);
     }
     c.lineWidth=1;c.strokeStyle="#aa52e836";c.stroke();
-    if(lift>0){
-      c.beginPath();
-      for(let i=1;i<points.length-1;i++){
-        const p=points[i];
-        if(!p.weight)continue;
-        const x=i*32,y=p.y-lift*p.weight;
-        c.moveTo(x-18,y+(points[i-1].y-y)*.5625);
-        c.lineTo(x,y);c.lineTo(x+18,y+(points[i+1].y-y)*.5625);
-      }
-      c.globalAlpha=Math.min(home?.92:.5,lift/32);
-      c.strokeStyle="#ffbbfa";c.lineWidth=2;c.stroke();c.globalAlpha=1;
-    }
   }
   c.fillStyle="#090921";c.fillRect(0,horizon,W,depth);
   const light=Math.max(0,signal?.skyline||0);
@@ -294,7 +282,7 @@ function guide(x,y,a,color,width,laser=false){
 function draw(time) {
   const home = state === "menu";
   background(home);
-  const signal=musicVisuals.update(time,home)?musicVisuals.signals:null;
+  const signal=!window.horizon&&musicVisuals.update(time,home)?musicVisuals.signals:null;
   const twinkle=Math.max(0,signal?.sparkle||0)*(home?1:.48);
   const scale = canvas.width / W;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -336,14 +324,14 @@ function draw(time) {
   const left = paddle.x - paddle.w / 2;
   const tint = timers[3] ? colors[3] : "#47e7ff";
   const edge=timers[4]?colors[4]:"#ff69c8";
-  const shell=ctx.createLinearGradient(0,base,0,base+18);
+  const shell=ctx.createLinearGradient(0,base,0,base+paddleHeight);
   shell.addColorStop(0,"#f1fbff");shell.addColorStop(.19,tint);
   shell.addColorStop(.51,"#274165");shell.addColorStop(1,"#16112e");
   ctx.save();ctx.shadowBlur=options.fx?8*scale:0;ctx.shadowColor=tint;
-  box(left,base,paddle.w,18,shell,9,tint);
+  box(left,base,paddle.w,paddleHeight,shell,9,tint);
   ctx.clip();ctx.shadowBlur=0;
   for(const end of [left,left+paddle.w-20]){
-    box(end,base,20,18,edge,4);
+    box(end,base,20,paddleHeight,edge,4);
     box(end+4,base+2,12,3,"#ffffffb0",2);
   }
   ctx.restore();

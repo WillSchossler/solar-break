@@ -11,7 +11,7 @@ HOST = "127.0.0.1"
 PORT = 8765
 URL = f"http://{HOST}:{PORT}/"
 FILES = {"/index.html", "/style.css", "/game.js", "/art.js", "/ui.js", "/music.js", "/catalog.js",
-         "/horizon.js", "/horizon-scene.js", "/vendor/three.min.js"}
+         "/controls.js", "/spectrum.js", "/horizon.js", "/horizon-scene.js", "/vendor/three.min.js"}
 
 
 class GameFiles(SimpleHTTPRequestHandler):

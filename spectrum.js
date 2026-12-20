@@ -57,15 +57,24 @@ const musicVisuals=(()=>{
       musicBus();
       source.connect(fft);
       analyser=fft;
-      const hz=audio.sampleRate/fft.fftSize;
-      spectrumBands.forEach(([,lo,hi],i)=>{
-        bands[i].first=Math.max(1,Math.round(lo/hz));
-        bands[i].end=Math.max(bands[i].first+1,Math.round(hi/hz));
-      });
+      retune();
     }catch(error){failed=true;console.warn("Spectrum unavailable",error)}
   }
+  function retune(){
+    if(!analyser)return;
+    const hz=audio.sampleRate/analyser.fftSize;
+    spectrumBands.forEach(([name],i)=>{
+      const b=bands[i];
+      const lo=options[name+"Lo"],hi=options[name+"Hi"];
+      const first=Math.max(1,Math.round(lo/hz));
+      const end=Math.min(bins.length,Math.max(first+1,Math.round(hi/hz)));
+      if(first===b.first&&end===b.end)return;
+      Object.assign(b,{first,end,peak:.014,fast:0,slow:0,level:0,kick:0,previous:0,hit:-Infinity});
+      if(i===gridBand)waves.length=0;
+    });
+  }
   const smooth=(x,y,dt,tau)=>x+(y-x)*(-Math.expm1(-dt/tau));
-  function sample(now,dt){
+  function sample(now,dt,gridAmount){
     analyser.getFloatFrequencyData(bins);
     for(const b of bands){
       let power=0;
@@ -80,7 +89,7 @@ const musicVisuals=(()=>{
       if(attack>.135 && b.fast>.22 && now-b.hit>.155 && attack>b.previous+.008){
         b.kick=Math.min(1,attack*1.9);
         b.hit=now;
-        if(b===bands[gridBand]&&options.grid){
+        if(b===bands[gridBand]&&gridAmount){
           waves.push({start:now,strength:b.kick});
           if(waves.length>7)waves.shift();
         }
@@ -89,8 +98,10 @@ const musicVisuals=(()=>{
       b.level=smooth(b.level,value,dt,value>b.level?.033:.16);
     }
   }
-  function update(time,home){
-    if(window.horizon||(!home&&infinite)||!options.reactive||!options.intensity||
+  function update(time,home,vr=null,boost=1){
+    const intensity=vr?vr.response*boost:options.intensity;
+    const amounts=vr||options;
+    if((!vr&&!home&&infinite)||!options.reactive||!intensity||
        !url||music.paused||music.ended||music.readyState<2||options.muted||!options.music||
        !audio||audio.state!=="running"){
       if(live)reset();
@@ -100,11 +111,11 @@ const musicVisuals=(()=>{
     if(track!==url||now-last>.5||now<last){reset();track=url}
     attach();
     if(!analyser)return false;
-    if(gridBand!==options.gridBand||!options.grid){waves.length=0;gridBand=options.gridBand}
+    if(gridBand!==options.gridBand||!amounts.grid){waves.length=0;gridBand=options.gridBand}
     const dt=live?Math.min(.1,now-last):1/60;
     live=true;last=now;
     if(now-sampled>=1/90){
-      sample(now,Math.min(.04,now-sampled));sampled=now;
+      sample(now,Math.min(.04,now-sampled),amounts.grid);sampled=now;
     }
     while(waves.length&&now-waves[0].start>1.12)waves.shift();
     for(const key in signals){
@@ -112,11 +123,11 @@ const musicVisuals=(()=>{
       // Unit impulse response of a damped spring. First crest at ~55 ms.
       const age=now-b.hit;
       const impact=age<.5?b.kick*1.95*Math.exp(-12*age)*Math.sin(23*age):0;
-      const gain=options.intensity*options[key]/10000;
+      const gain=intensity*amounts[key]/10000;
       signals[key]=clamp((b.level*.42+impact)*gain,-.2,home?2:1.5);
     }
     return true;
   }
-  return {musicBus,update,volume,signals,waves,reset};
+  return {retune,musicBus,update,volume,signals,waves,reset};
 })();
 
