@@ -255,7 +255,7 @@ function grant(i) {
     }
     state = "play";
   } else if (i === 7) lives = Math.min(3, lives + 1);
-  else if (i === 6) timers[i] = Math.min(16, timers[i] + 11);
+  else if (i === 6) timers[i] = Math.min(16, timers[i] + 10);
   else if (i === 5) timers[i] = Math.min(3, timers[i] + 1);
   else timers[i] = Math.min(9, timers[i] + 3);
   if (full)
@@ -502,19 +502,24 @@ canvas.onpointerdown=e=>{
   if(e.button===0)launch();
   if(e.button===2)fire();
 };
+const menuKeys={KeyW:"up",KeyS:"down",KeyA:"left",KeyD:"right"};
+window.addEventListener("keydown",e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||!e.code.startsWith("Arrow"))return;
+  e.preventDefault();
+  if(!e.repeat||e.code==="ArrowUp"||e.code==="ArrowDown")
+    mediaCommand(e.code.slice(5).toLowerCase());
+},{capture:true});
 window.onkeydown=e=>{
   if(e.defaultPrevented)return;
   if(["Escape","KeyP","ScrollLock"].includes(e.code)&&!e.repeat&&!window.horizon){
     e.preventDefault();goBack();return;
   }
+  if(!active()&&!window.horizon&&menuKeys[e.code]&&e.target!==$("code")){
+    e.preventDefault();navigate(menuKeys[e.code]);return;
+  }
   if(e.target.matches("input,select"))return;
   if(e.code==="KeyM"&&!e.repeat)mute();
   if(!active())return;
-  if(e.code.startsWith("Arrow")){
-    e.preventDefault();
-    if(!e.repeat||["ArrowUp","ArrowDown"].includes(e.code))mediaCommand(e.key.slice(5).toLowerCase());
-    return;
-  }
   keys.add(e.code);
   if(["KeyQ","KeyE"].includes(e.code)&&!e.repeat)aimBy(e.code==="KeyE"?.018:-.018);
   if(e.code==="Space"){
@@ -553,6 +558,13 @@ function classicPads(now){
     if(active()){
       if(Math.abs(pad.axes[0])>.16)padAxis=pad.axes[0];
       if(Math.abs(pad.axes[2])>.16)aimAxis=pad.axes[2];
+    }else{
+      const [x,y]=pad.axes;
+      const dir=Math.abs(y)>.6?(y<0?"up":"down"):Math.abs(x)>.6?(x<0?"left":"right"):null;
+      if(dir){
+        down.navAt=old.navAt;
+        if(!old.navAt||now>=old.navAt){navigate(dir);down.navAt=now+240}
+      }
     }
     for(const [k,command] of Object.entries({0:"ok",1:"pause",2:"shot",6:"shot",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"})){
       if(!down[k])continue;
@@ -560,11 +572,11 @@ function classicPads(now){
       if(old[k]&&!repeating)continue;
       if(repeating&&now<old.repeatAt){down.repeatAt=old.repeatAt;continue}
       if(command==="up"||command==="down")down.repeatAt=now+(repeating?140:400);
-      if(command==="pause")goBack();
+      if(Number(k)>=12)mediaCommand(command);
+      else if(command==="pause")goBack();
       else if(active()){
         if(command==="ok")launch();
         else if(command==="shot")fire();
-        else mediaCommand(command);
       }else if(command!=="shot")navigate(command);
     }
   }

@@ -59,8 +59,9 @@ function sun(time,home){
   disc.addColorStop(.68,"#ff4367");disc.addColorStop(1,"#eb168d");
   ctx.globalAlpha=(home?.97:.29)+pulse*.025;
   ctx.fillStyle=disc;
-  ctx.fillRect(-r,-r,r*2,r*.71);
-  for(let n=0;n<14;n++){
+  // Paint the cap and first stripe together so translucency never stacks.
+  ctx.fillRect(-r,-r,r*2,r*.798+pulse*1.7);
+  for(let n=1;n<14;n++){
     const pos=r*(-.30+n*.10)+pulse*1.7;
     ctx.fillRect(-r,pos,r*2,r*(.098-n*.0058));
   }
@@ -229,7 +230,7 @@ function draw(time) {
   if (window.horizon) {
     ctx.clearRect(0, 0, W, H);
     box(0, 0, W, H, "rgba(6,5,30," + horizon.opacity + ")", 0);
-  } else {ctx.drawImage(night,0,0,W,H);sun(time,home);ctx.drawImage(sky,0,0,W,H);}
+  } else ctx.drawImage(night,0,0,W,H);
   if (options.fx && !window.horizon)
     for (const [x, y, r, t] of stars) {
       if (y > (home?490:670) || Math.hypot(x-640,y-(home?291:470)) < (home?229:189)) continue;
@@ -242,6 +243,10 @@ function draw(time) {
       }
     }
   ctx.globalAlpha = 1;
+  if(!window.horizon){
+    sun(time,home);
+    ctx.drawImage(sky,0,0,W,H);
+  }
   if (home) return;
   for (const b of blocks) if (b.hp) drawBrick(b);
   for (const d of drops) {

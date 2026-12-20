@@ -194,6 +194,13 @@ function paintToast(now){
   const entry=tracks[index],showTrack=entry&&now<trackUntil,showVolume=now<volumeUntil;
   toast.hidden=!!window.horizon||!(showTrack||showVolume);
   if(!showTrack&&!showVolume)return false;
+  // Match the game's backing resolution while keeping the original layout units.
+  const scale=options.resolution/720;
+  if(toast.width!==420*scale){
+    toast.width=420*scale;
+    toast.height=150*scale;
+  }
+  pen.setTransform(scale,0,0,scale,0,0);
   pen.clearRect(0,0,420,150);
   function pill(x,y,w,h,r,color){
     pen.fillStyle=color;pen.beginPath();pen.roundRect(x,y,w,h,r);pen.fill();

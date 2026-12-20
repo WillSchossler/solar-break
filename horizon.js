@@ -276,7 +276,7 @@ async function runHorizon(preview){
     const title=page?t(page):tuning?"HORIZON":state==="menu"?"SOLAR BREAK":$("title").textContent;
     box(295,25,690,670,"#090722ea",24,"#9471f5");
     label(title.toUpperCase(),640,101,53,"#ff94cc","center",634);
-    label(tuning||page?"←  "+t("tune")+"  →":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff","center",640);
+    label(tuning||page?"A  ‹  "+t("tune")+"  ›  D":state==="menu"?"H O R I Z O N":$("result").textContent,640,145,21,"#91f9ff","center",640);
     list.forEach(([name],i)=>{
       const y=tuning||list.length>7?159+i*56:182+i*59;
       if(indexVR===i)box(385,y,510,51,"#38285e",12,"#65ffff");
@@ -322,12 +322,13 @@ async function runHorizon(preview){
       const pressed=pad.buttons.map(b=>b.pressed);
       current.set(id,pressed);
       for(const [k,v] of Object.entries(mapping)){
-        const volume=(active()||hidden)&&["up","down"].includes(v);
+        const volume=["up","down"].includes(v);
         if(volume&&pressed[k]&&old[k]&&now<old.repeatAt)pressed.repeatAt=old.repeatAt;
         if(pressed[k]&&(!old[k]||(volume&&now>=old.repeatAt))){
           if(volume)pressed.repeatAt=now+(old[k]?140:400);
           haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
-          action(v);
+          if(!xr&&Number(k)>=12)mediaCommand(v);
+          else action(v);
         }
       }
     }
@@ -342,8 +343,7 @@ async function runHorizon(preview){
   const listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:events.signal});
   listen("keydown",e=>{
     const command={KeyR:"center",KeyP:"pause",Escape:"pause",KeyC:"hide",Enter:"ok",
-      Space:"ok",KeyF:"shot",ArrowUp:"up",ArrowDown:"down",
-      ArrowLeft:"left",ArrowRight:"right"}[e.code];
+      Space:"ok",KeyF:"shot"}[e.code]||(!active()&&!hidden&&menuKeys[e.code]);
     if(!command)return;
     e.preventDefault();e.stopImmediatePropagation();
     if(!e.repeat||((active()||hidden)&&["up","down"].includes(command)))action(command);
