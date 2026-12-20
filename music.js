@@ -25,14 +25,9 @@ async function persist(added=[],removed=[]){
 function remember(){
   try{
     localStorage.setItem("solar-index",String(index));
-    localStorage.setItem("solar-time",String(music.currentTime||0));
   }catch{}
 }
 window.addEventListener("pagehide",remember);
-let savedAt=0;
-music.ontimeupdate=()=>{
-  if(performance.now()-savedAt>3000){remember();savedAt=performance.now()}
-};
 function renderTracks(){
   $("storage").textContent=storageFailed?t("storageError"):t("saved",{n:tracks.length});
   $("track").textContent=tracks[index]?.file.name||t("empty");
@@ -68,7 +63,7 @@ async function metadata(file){
   }
   return data;
 }
-function selectTrack(i,time=0,autoplay=true){
+function selectTrack(i,autoplay=true){
   const entry=tracks[i];
   if(!entry)return;
   index=i;
@@ -82,7 +77,6 @@ function selectTrack(i,time=0,autoplay=true){
   }).catch(()=>{});
   url=URL.createObjectURL(entry.file);
   music.src=url;
-  if(time>0)music.currentTime=time;
   remember();renderTracks();
   if(autoplay)playMusic();
 }
@@ -112,7 +106,9 @@ function playMusic(){
 function toggleMusic(){
   if(url)music.paused?playMusic():music.pause();
 }
+music.addEventListener("seeking",musicVisuals.reset);
 music.onplaying=()=>{
+  if(!audio)unlock();
   $("toggle").textContent="Ⅱ";
   const now=performance.now();
   if(now>=trackUntil)trackSince=now;
@@ -131,7 +127,7 @@ function removeTrack(entry,failed=false){
   tracks.splice(i,1);persist([], [entry]);
   historyTracks=historyTracks.filter(e=>e!==entry);
   if(!tracks.length){emptyPlaylist();return}
-  if(i===index)selectTrack(i%tracks.length,0,playing);
+  if(i===index)selectTrack(i%tracks.length,playing);
   else{if(i<index)index--;remember();renderTracks()}
 }
 function emptyPlaylist(){
@@ -156,12 +152,10 @@ const restored=dbReady.then(db=>new Promise((resolve,reject)=>{
   };
 })).then(()=>{
   if(!tracks.length)return;
-  let time=0;
   try{
     index=(Number(localStorage.getItem("solar-index"))>>>0)%tracks.length;
-    time=Number(localStorage.getItem("solar-time"));
   }catch{}
-  selectTrack(index,time);
+  selectTrack(index);
 }).catch(storageError);
 $("files").onchange=async e=>{
   const files=Array.from(e.target.files);

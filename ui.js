@@ -14,9 +14,9 @@ const colors = [
   "#91aaff", "#ff9438", "#ff436d",
 ];
 const defaults = {
-  resolution: 1080,
+  resolution: 1080, reactive: true, intensity: 100,
   shuffle: false, fx: true,
-  smoothing: 0,
+  smoothing: 0, stickSpeed: 100,
   muted: false,
   sfx: 40,
   music: 35,
@@ -28,6 +28,14 @@ const ranges = [
   ,
   [2, 5, 3],
 ];
+ranges.intensity=[0,200];
+for(const [key,[band,amount]] of Object.entries(visualRoutes)){
+  defaults[key+"Band"]=band;
+  defaults[key]=amount;
+  ranges[key+"Band"]=[0,spectrumBands.length-1];
+  ranges[key]=[0,200];
+}
+ranges.stickSpeed = [50, 250];
 ranges.forEach((r, i) => (defaults[i] = r[2]));
 let options = { ...defaults };
 try {
@@ -84,8 +92,7 @@ function beep(freq, end = 2 * freq, duration = 0.09, type = "sine") {
   o.stop(t + duration);
 }
 function sync() {
-  music.volume = options.music / 100;
-  music.muted = options.muted;
+  musicVisuals.volume();
   if (master) master.gain.value = options.muted ? 0 : options.sfx / 100;
   if (canvas.height !== options.resolution) {
     canvas.width = (options.resolution * 16) / 9;
@@ -100,6 +107,7 @@ function mute() {
   volumeUntil=performance.now()+1800;
 }
 function resetOptions() {
+  resetBindings();
   options = { ...defaults, classic: options.classic, endless: options.endless };
   fields();
   sync();
@@ -135,20 +143,7 @@ function translate(){
   document.querySelectorAll("[data-tip]").forEach(el=>el.title=t(el.dataset.tip));
   $("code").placeholder=t("random");
   records();
-  document.querySelectorAll(".keys").forEach(el=>{
-    el.replaceChildren();
-    const bindings=[
-      ["move",t("mouse")+" / A D"],["aim",t("wheel")+" / Q E"],
-      ["launch",t("left")+" / "+t("space")+" / A"],["p4",t("right")+" / F / X"],
-      ["pause",t("middle")+" / Esc / P / B"],["music","← →   ·   ↑ ↓   ·   M"]
-    ];
-    for(const [key,value] of bindings){
-      const row=document.createElement("div"),keycap=document.createElement("b");
-      keycap.textContent=value;
-      row.append(t(key),keycap);el.append(row);
-    }
-    el.append(t("sticks"));
-  });
+  renderBindings();
   document.querySelectorAll(".legend").forEach(el=>{
     el.replaceChildren();
     names.forEach((name,i)=>{
@@ -173,6 +168,7 @@ function translate(){
   if(debug)debugPanel();
 }
 function view(id) {
+  captureEnd();
   document.body.classList.toggle("playing", !id);
   document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==id);
   document.activeElement.blur();
@@ -193,6 +189,7 @@ function leave(restart){
   restart?start(infinite):menu();
 }
 function fields(){
+  captureEnd();
   $("category").textContent=t(category);
   $("page").scrollTop=0;
   for(const tab of $("tabs").children)tab.setAttribute("aria-pressed",tab.dataset.tab===category);
@@ -200,12 +197,14 @@ function fields(){
   $("powers").hidden=category!=="powers";
   $("bindings").hidden=category!=="controls";
   $("fields").replaceChildren();
-  const groups={general:["language"],video:["resolution","fx","fullscreen"],controls:["smoothing"],
+  const groups={general:["language"],video:["resolution","fx","fullscreen",...visualFields],controls:["smoothing","stickSpeed"],
     audio:["muted","sfx","music","shuffle"],powers:[0,2]};
   for(const key of groups[category]){
     const row=document.createElement("label"),group=document.createElement("span"),out=document.createElement("span");
     row.textContent=names[key]||t(key);
-    const choices=key==="language"?{auto:t("auto"),...languages}:
+    const choices=String(key).endsWith("Band")?
+      spectrumBands.map(([name,lo,hi])=>t(name)+" · "+lo+"–"+hi+" Hz"):
+      key==="language"?{auto:t("auto"),...languages}:
       key==="resolution"?{720:"HD · 1280×720",1080:"Full HD · 1920×1080",1440:"QHD · 2560×1440"}:null;
     const el=document.createElement(choices?"select":"input");
     el.id=String(key);
@@ -218,7 +217,7 @@ function fields(){
       el.type="range";[el.min,el.max]=ranges[key]||[0,100];el.value=options[key];
     }
     function update(){
-      if(el.type==="range")out.textContent=key==="smoothing"&&!options[key]?t("direct"):
+      if(el.type==="range")out.textContent=key==="smoothing"&&!options[key]?"0% · "+t("direct"):
         options[key]+(key===2?" "+t("balls"):key===0?" s":"%");
     }
     el.oninput=()=>{

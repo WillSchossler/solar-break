@@ -205,7 +205,9 @@ function active() {
   return state === "play" || state === "ready";
 }
 function speed() {
-  return 420 + phase * 19;
+  // Keep the opening speed and the endless/debug curves intact.
+  if (infinite || phase === 20) return 420 + phase * 19;
+  return 450.4 + (level - 1) * 24;
 }
 function angleAt(x) {
   const a = clamp((x - paddle.x) / (paddle.w / 2), -1, 1) * 1.14;
@@ -434,6 +436,7 @@ function aimBy(delta){
   b.angle=clamp(b.angle+delta,-maxAim,maxAim);
 }
 function keyboardDirection(){
+  if(!window.horizon)return Number(heldAction("moveR"))-Number(heldAction("moveL"));
   return Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
 }
 // Shared by the guides and the laser's swept collision test.
@@ -450,8 +453,9 @@ function rayHit(x,y,dx,dy,radius,limit){
   return {distance,target};
 }
 function step(dt) {
-  const direction=keyboardDirection() || (window.horizon ? horizon.axis : padAxis);
-  const aim=Number(keys.has("KeyE"))-Number(keys.has("KeyQ"))||aimAxis;
+  const direction=keyboardDirection() || (window.horizon ? horizon.axis : padAxis * options.stickSpeed / 100);
+  const aim=(window.horizon ? Number(keys.has("KeyE"))-Number(keys.has("KeyQ"))
+    : Number(heldAction("aimR"))-Number(heldAction("aimL")))||aimAxis;
   if(aim)aimBy(aim*dt*1.45);
   paddle.w = 174 * (1 + 0.2 * expansionRank);
   if (direction) paddle.target = paddle.x + direction * 850 * dt;
@@ -523,51 +527,49 @@ canvas.onpointermove = (e) => {
 };
 window.addEventListener("contextmenu",e=>{
   e.preventDefault();
-  if(!window.horizon&&!active())goBack();
-});
-window.addEventListener("mousedown",e=>{
-  if(e.button===1){
-    e.preventDefault();
-    if(!window.horizon&&(active()||state==="pause"))goBack();
-  }
+  if(!window.horizon&&!active()&&e.target!==canvas&&$("settings").hidden&&!suppressMenu)goBack();
 });
 canvas.onwheel=e=>{
   e.preventDefault();
   if(!window.horizon)aimBy(-Math.sign(e.deltaY)*Math.PI/90);
 };
-canvas.onpointerdown=e=>{
+window.addEventListener("pointerdown",e=>{
   if(window.horizon)return;
-  if(e.button===0)launch();
-};
-window.addEventListener("mousedown",e=>{
-  if(e.button===2&&(window.horizon||e.target===canvas))holdLaser("mouse");
-});
-window.addEventListener("mouseup",e=>{if(e.button===2)releaseLaser("mouse")});
-const menuKeys={KeyW:"up",KeyS:"down",KeyA:"left",KeyD:"right"};
-window.addEventListener("keydown",e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey||!e.code.startsWith("Arrow"))return;
-  e.preventDefault();
-  if(!e.repeat||e.code==="ArrowUp"||e.code==="ArrowDown")
-    mediaCommand(e.code.slice(5).toLowerCase());
-},{capture:true});
-window.onkeydown=e=>{
-  if(e.defaultPrevented)return;
-  if(["Escape","KeyP","ScrollLock"].includes(e.code)&&!e.repeat&&!window.horizon){
-    e.preventDefault();goBack();return;
+  if(e.target===canvas&&active()){
+    e.preventDefault();
+    pressAction("Mouse"+e.button);
+  }else if(state==="pause"&&!$("overlay").hidden&&bindingFor("Mouse"+e.button)==="pause"&&!e.target.closest("button")){
+    e.preventDefault();goBack();
   }
-  if(!active()&&!window.horizon&&menuKeys[e.code]&&e.target!==$("code")){
+});
+window.addEventListener("pointerup",e=>releaseAction("Mouse"+e.button));
+window.addEventListener("mousedown",e=>{if(window.horizon&&e.button===2)holdLaser("mouse")});
+window.addEventListener("mouseup",e=>{if(window.horizon&&e.button===2)releaseLaser("mouse")});
+const menuKeys={KeyW:"up",KeyS:"down",KeyA:"left",KeyD:"right"};
+window.onkeydown=e=>{
+  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(window.horizon){
+    if(e.code.startsWith("Arrow"))mediaCommand(e.code.slice(5).toLowerCase());
+    if(e.code==="KeyM"&&!e.repeat)mute();
+    if(active()){
+      keys.add(e.code);
+      if(e.code==="KeyF"&&!e.repeat)holdLaser("keyboard");
+      if(["KeyQ","KeyE"].includes(e.code)&&!e.repeat)aimBy(e.code==="KeyE"?.018:-.018);
+    }
+    return;
+  }
+  if(e.code==="Escape"){e.preventDefault();if(!e.repeat)goBack();return}
+  if(e.target.matches("input,select")&&!active())return;
+  if(!active()&&bindingFor(e.code)==="pause"&&e.code!=="Space"&&e.code!=="Enter"){
+    e.preventDefault();if(!e.repeat)goBack();return;
+  }
+  if(!active()&&menuKeys[e.code]){
     e.preventDefault();navigate(menuKeys[e.code]);return;
   }
-  if(e.target.matches("input,select"))return;
-  if(e.code==="KeyM"&&!e.repeat)mute();
-  if(!active())return;
-  keys.add(e.code);
-  if(["KeyQ","KeyE"].includes(e.code)&&!e.repeat)aimBy(e.code==="KeyE"?.018:-.018);
-  if(e.code==="Space"){
-    e.preventDefault();
-    if(!e.repeat)launch();
-  }
-  if(e.code==="KeyF"&&!e.repeat)holdLaser("keyboard");
+  const action=bindingFor(e.code);
+  if(!active()&&(!["pause","muted"].includes(action)&&!mediaActions[action]||
+      e.target.matches("button")&&["Space","Enter"].includes(e.code)))return;
+  if(action){e.preventDefault();pressAction(e.code,e.repeat)}
 };
 const padStates=new Map();
 function navigate(direction){
@@ -594,6 +596,8 @@ function classicPads(now){
   const pads=navigator.getGamepads?.()||[];
   for(const id of padStates.keys())if(!pads[id]){
     padStates.delete(id);
+    for(const code of keys)if(code.startsWith("Pad"))keys.delete(code);
+    if(String(laserAim?.source).startsWith("Pad"))laserAim=null;
     if(laserAim?.source===id)laserAim=null;
   }
   for(const pad of pads){
@@ -601,7 +605,28 @@ function classicPads(now){
     const old=padStates.get(pad.index)||[];
     const down=pad.buttons.map(b=>b.pressed);
     padStates.set(pad.index,down);
-    laserPad(pad.index,down,old);
+    if(captureSlot){
+      const pressed=down.findIndex((v,i)=>v&&!old[i]);
+      if(pressed>=0)captureInput("Pad"+pressed);
+      continue;
+    }
+    for(let i=0;i<down.length;i++){
+      const code="Pad"+i;
+      if(old[i]&&!down[i])releaseAction(code);
+      if(!down[i])continue;
+      if(!active()&&[0,1,7,9].includes(i)&&bindingFor(code)!=="pause"){
+        if(!old[i]){
+          if(i===1||i===9)goBack();else navigate("ok");
+        }
+        continue;
+      }
+      if(old[i]){
+        if(!["louder","quieter"].includes(bindingFor(code)))continue;
+        if(now<old.repeatAt){down.repeatAt=old.repeatAt;continue}
+      }
+      pressAction(code,old[i]);
+      down.repeatAt=now+(old[i]?140:400);
+    }
     if(active()){
       if(Math.abs(pad.axes[0])>.16)padAxis=pad.axes[0];
       if(Math.abs(pad.axes[2])>.16)aimAxis=pad.axes[2];
@@ -613,23 +638,13 @@ function classicPads(now){
         if(!old.navAt||now>=old.navAt){navigate(dir);down.navAt=now+240}
       }
     }
-    for(const [k,command] of Object.entries({0:"ok",1:"pause",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"})){
-      if(!down[k])continue;
-      const repeating=old[k]&&["up","down"].includes(command);
-      if(old[k]&&!repeating)continue;
-      if(repeating&&now<old.repeatAt){down.repeatAt=old.repeatAt;continue}
-      if(command==="up"||command==="down")down.repeatAt=now+(repeating?140:400);
-      if(Number(k)>=12)mediaCommand(command);
-      else if(command==="pause")goBack();
-      else if(active()){
-        if(command==="ok")launch();
-      }else navigate(command);
-    }
   }
 }
-window.onkeyup = (e) => {
-  keys.delete(e.code);
-  if(e.code==="KeyF")releaseLaser("keyboard");
+window.onkeyup=e=>{
+  if(window.horizon){
+    keys.delete(e.code);
+    if(e.code==="KeyF")releaseLaser("keyboard");
+  }else releaseAction(e.code);
 };
 window.onblur = () => {keys.clear();laserAim=null};
 document.onvisibilitychange = () => {

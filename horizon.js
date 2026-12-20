@@ -7,8 +7,7 @@ function vrStage(stage){
 }
 function connectMusic(){
   if (!audio || analyser) return;
-  const source=audio.createMediaElementSource(music);
-  source.connect(audio.destination);
+  const source=musicVisuals.musicBus();
   analyser=audio.createAnalyser();
   analyser.fftSize=2048;
   analyser.smoothingTimeConstant=.84;

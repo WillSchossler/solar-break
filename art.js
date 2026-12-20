@@ -43,16 +43,18 @@ function background(home) {
     c.fillStyle = "#c6daff77";
     c.fillRect(x, y, r, r);
   }
+  ridges=buildRidges(home);
   terrain(sky.getContext("2d"),scale,home);
 }
-function sun(time,home){
+function sun(time,home,energy=0){
   const pulse=options.fx?Math.sin(time*.0011):0;
   const y=home?291:470,r=home?228:188;
   ctx.save();ctx.translate(640,y);
-  const halo=ctx.createRadialGradient(0,0,r*.66,0,0,r*1.85);
+  const radius=r*(1.85+energy*(home?.48:.24));
+  const halo=ctx.createRadialGradient(0,0,r*.66,0,0,radius);
   halo.addColorStop(0,"#ff783b");halo.addColorStop(.46,"#f824754d");halo.addColorStop(1,"#ef219000");
-  ctx.globalAlpha=(home?.78:.27)+pulse*.04;
-  ctx.fillStyle=halo;ctx.fillRect(-r*2,-r*2,4*r,4*r);
+  ctx.globalAlpha=Math.min(1,(home?.78:.27)+pulse*.04+energy*(home?.28:.1));
+  ctx.fillStyle=halo;ctx.fillRect(-radius,-radius,2*radius,2*radius);
   ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.clip();
   const disc=ctx.createLinearGradient(0,-r,0,r);
   disc.addColorStop(0,"#fffdb0");disc.addColorStop(.36,"#ff9455");
@@ -67,37 +69,109 @@ function sun(time,home){
   }
   ctx.restore();
 }
-function terrain(c,scale,home){
-  c.scale(scale,scale);
-  const horizon = home ? 493 : 670;
-  const rng = randomFor("ridge");
-  for (let layer = 0; layer < 3; layer++) {
-    let previous = horizon;
-    for (let x = 0; x < W; x += 32) {
-      const height =
-        (home ? 245 : 112) *
-        (Math.abs(x - 640) / 700) *
-        (0.48 + 0.3 * Math.cos(x / 64 + layer) + rng() * 0.35);
-      const y = horizon - height * (1 - layer * 0.26) - 20 + layer * 9;
-      c.fillStyle = ["#522068", "#29114e", "#100c2c"][layer];
+// Build the same seeded silhouette once. Valleys and the mountain bases stay anchored.
+function buildRidges(home){
+  const horizon=home?493:670,rng=randomFor("ridge");
+  return Array.from({length:3},(_,layer)=>{
+    const points=[{y:horizon,weight:0}];
+    for(let x=0;x<W;x+=32){
+      const height=(home?245:112)*Math.abs(x-640)/700*
+        (.48+.3*Math.cos(x/64+layer)+rng()*.35);
+      points.push({y:horizon-height*(1-layer*.26)-20+layer*9,weight:0});
+    }
+    for(let i=1;i<points.length-1;i++){
+      const p=points[i];
+      if(p.y<points[i-1].y&&p.y<points[i+1].y)
+        p.weight=Math.min(1,(horizon-p.y)/(home?132:65))*(1-layer*.21);
+    }
+    return points;
+  });
+}
+let ridges;
+function terrain(c,scale,home,signal,time=0){
+  c.save();c.scale(scale,scale);
+  const horizon=home?493:670,depth=H-horizon;
+  const lift=(signal?.peaks||0)*(home?33:11);
+  for(let layer=0;layer<3;layer++){
+    const points=ridges[layer];
+    c.beginPath();c.moveTo(0,horizon);
+    for(let i=1;i<points.length;i++){
+      const p=points[i];
+      c.lineTo(i*32,p.y-lift*p.weight);
+    }
+    c.strokeStyle=home?"#ea65ed99":"#52498c55";c.lineWidth=1.4;
+    c.lineTo(W,horizon);c.closePath();
+    c.fillStyle=["#522068","#29114e","#100c2c"][layer];c.fill();
+    c.stroke();
+    c.beginPath();
+    for(let i=0;i<points.length-1;i++){
+      const p=points[i],x=i*32;
+      c.moveTo(x,p.y-lift*p.weight);
+      c.lineTo(x+(x<640?90:-90),horizon);
+    }
+    c.lineWidth=1;c.strokeStyle="#aa52e836";c.stroke();
+    if(lift>0){
       c.beginPath();
-      c.moveTo(x, previous);
-      c.lineTo(x + 32, y);
-      c.lineTo(x + 32, horizon);
-      c.lineTo(x, horizon);
-      c.fill();
-      line(c, x, previous, x + 32, y, home ? "#ea65ed99" : "#52498c55", 1.4);
-      line(c, x, previous, x + (x < 640 ? 90 : -90), horizon, "#aa52e836");
-      previous = y;
+      for(let i=1;i<points.length-1;i++){
+        const p=points[i];
+        if(!p.weight)continue;
+        const x=i*32,y=p.y-lift*p.weight;
+        c.moveTo(x-18,y+(points[i-1].y-y)*.5625);
+        c.lineTo(x,y);c.lineTo(x+18,y+(points[i+1].y-y)*.5625);
+      }
+      c.globalAlpha=Math.min(home?.92:.5,lift/32);
+      c.strokeStyle="#ffbbfa";c.lineWidth=2;c.stroke();c.globalAlpha=1;
     }
   }
-  c.fillStyle = "#090921";
-  c.fillRect(0, horizon, W, H - horizon);
-  for (let x = -1600; x < 3000; x += 112)
-    line(c, 640 + (x - 640) * 0.19, horizon, x, H, "#8544ff66");
-  for (let y = 0; y < H - horizon; y = y * 1.32 + 6)
-    line(c, 0, horizon + y, W, horizon + y, "#a440f388");
-  line(c, 0, horizon, W, horizon, "#fb84ee99", 2);
+  c.fillStyle="#090921";c.fillRect(0,horizon,W,depth);
+  const light=Math.max(0,signal?.skyline||0);
+  if(light){
+    const mist=c.createLinearGradient(0,horizon-depth*.38,0,horizon+depth*.44);
+    mist.addColorStop(0,"#ff479400");mist.addColorStop(.46,"#ff549eaa");mist.addColorStop(1,"#9e4dff00");
+    c.globalAlpha=Math.min(home?.8:.36,light);c.fillStyle=mist;
+    c.fillRect(0,horizon-depth*.38,W,depth*.82);c.globalAlpha=1;
+  }
+  const waves=signal?musicVisuals.waves:null;
+  const gain=options.grid*options.intensity/10000;
+  // Both families of lines share the same displacement field. A Gaussian
+  // wave packet travels outwards, with a smaller trough behind its crest.
+  function surface(x,z){
+    if(!waves?.length||z<=0||z>=1)return horizon+depth*z;
+    const u=(x-640)/640;
+    const distance=z+.17*u*u;
+    let sum=0;
+    for(let i=0;i<waves.length;i++){
+      const wave=waves[i],age=time-wave.start;
+      const d=(distance-age*1.3+.06)*9;
+      if(Math.abs(d)<3.5)sum+=wave.strength*(1-1.5*d*d)*Math.exp(-d*d-age*.8);
+    }
+    return horizon+depth*(z-(home?.132:.106)*Math.sin(Math.PI*z)*Math.tanh(sum*gain*1.55));
+  }
+  const steps=waves?.length?36:1;
+  c.beginPath();
+  for(let x=-1600;x<3000;x+=112){
+    c.moveTo(640+(x-640)*.19,horizon);
+    for(let j=1;j<=steps;j++){
+      const z=j/steps,px=640+(x-640)*(.19+.81*z);
+      c.lineTo(px,surface(px,z));
+    }
+  }
+  c.strokeStyle="#8544ff66";c.lineWidth=1;c.stroke();
+  c.beginPath();
+  for(let y=0;y<depth;y=y*1.32+6){
+    const z=y/depth;
+    c.moveTo(0,surface(0,z));
+    for(let j=1;j<=steps;j++){
+      const x=W*j/steps;c.lineTo(x,surface(x,z));
+    }
+  }
+  c.strokeStyle="#a440f388";c.stroke();
+  if(signal?.grid>0){
+    c.globalAlpha=Math.min(home?.76:.46,signal.grid*.65);
+    c.strokeStyle="#ff89f9";c.lineWidth=1.6;c.stroke();c.globalAlpha=1;
+  }
+  line(c,0,horizon,W,horizon,"#fb84ee99",2);
+  c.restore();
 }
 function box(x, y, w, h, color, r = 5, stroke) {
   ctx.beginPath();
@@ -220,27 +294,32 @@ function guide(x,y,a,color,width,laser=false){
 function draw(time) {
   const home = state === "menu";
   background(home);
+  const signal=musicVisuals.update(time,home)?musicVisuals.signals:null;
+  const twinkle=Math.max(0,signal?.sparkle||0)*(home?1:.48);
   const scale = canvas.width / W;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (window.horizon) {
     ctx.clearRect(0, 0, W, H);
     box(0, 0, W, H, "rgba(6,5,30," + horizon.opacity + ")", 0);
   } else ctx.drawImage(night,0,0,W,H);
-  if (options.fx && !window.horizon)
+  if ((options.fx||twinkle) && !window.horizon)
     for (const [x, y, r, t] of stars) {
       if (y > (home?490:670) || Math.hypot(x-640,y-(home?291:470)) < (home?229:189)) continue;
-      ctx.globalAlpha = 0.5 + 0.48 * Math.sin(time * 0.002 + t);
+      ctx.globalAlpha = Math.min(1,(options.fx?.5+.48*Math.sin(time*.002+t):0)+twinkle*.55);
       ctx.fillStyle = "#ebfbff";
-      ctx.fillRect(x, y, r * 1.5, r * 1.5);
+      const size=r*(1.5+twinkle);ctx.fillRect(x,y,size,size);
       if (r > 1.42) {
-        ctx.fillRect(x - 4, y, 10, 1);
-        ctx.fillRect(x, y - 4, 1, 10);
+        const arm=4+twinkle*6;
+        ctx.fillRect(x-arm,y,2*arm+2,1);
+        ctx.fillRect(x,y-arm,1,2*arm+2);
       }
     }
   ctx.globalAlpha = 1;
   if(!window.horizon){
-    sun(time,home);
-    ctx.drawImage(sky,0,0,W,H);
+    sun(time,home,Math.max(0,signal?.glow||0));
+    if(signal&&(signal.peaks||signal.grid||signal.skyline||musicVisuals.waves.length))
+      terrain(ctx,1,home,signal,time*.001);
+    else ctx.drawImage(sky,0,0,W,H);
   }
   if (home) return;
   for (const b of blocks) if (b.hp) drawBrick(b);
