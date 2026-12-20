@@ -269,3 +269,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:.16cqw sol
 #chooseMusic:is(:hover,:focus-visible){background:#194566;box-shadow:0 0 1.3cqw #30deff40}
 .soundmark{display:flex;align-items:center;justify-content:center;height:3.5cqw;gap:.32cqw}
 .soundmark i{width:.4cqw;border-radius:1cqw;background:linear-gradient(#ffb482,#ff57b9 48%,#a479ff)}
+
+#installApp{border-color:#ff87dc88;color:#ffafe6}
+#installApp:hover{background:#381b47;color:white}
+#updateNotice{position:absolute;top:1.3cqw;padding:.25cqw .5cqw .25cqw 1.2cqw;background:#100d2bf5;color:#fbe9ff;border:1px solid #a565db;border-radius:.7cqw;font-size:1.15cqw}
+#updateNotice button{padding:.44cqw .84cqw;font-size:1.1cqw}
+#applyUpdate{margin-left:1cqw;color:#9effff;border-color:#51cadd;background:#153553}

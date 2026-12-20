@@ -11,10 +11,17 @@ HOST = "127.0.0.1"
 PORT = 8765
 URL = f"http://{HOST}:{PORT}/"
 FILES = {"/index.html", "/style.css", "/game.js", "/art.js", "/ui.js", "/music.js", "/catalog.js",
+         "/pwa.js", "/sw.js", "/manifest.webmanifest", "/icon-180.png",
+         "/icon-192.png", "/icon-512.png", "/icon-maskable.png",
          "/controls.js", "/spectrum.js", "/horizon.js", "/horizon-scene.js", "/vendor/three.min.js"}
 
 
 class GameFiles(SimpleHTTPRequestHandler):
+    def guess_type(self, path):
+        if str(path).endswith(".webmanifest"):
+            return "application/manifest+json"
+        return super().guess_type(path)
+
     def send_head(self):
         path = urlsplit(self.path).path
         if path == "/":
