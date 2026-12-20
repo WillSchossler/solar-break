@@ -261,7 +261,6 @@ async function runHorizon(preview){
     }
     if(active()){
       if(command==="ok")launch();
-      if(command==="shot")fire();
       return;
     }
     const list=items();
@@ -317,10 +316,14 @@ async function runHorizon(preview){
         else if(Math.abs(x)>.6)direction=x<0?"left":"right";
       }
       const old=buttons.get(id)||[];
-      const mapping=xr?(hand==="left"?{0:"shot",3:"center",4:"shot",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
-        {0:"ok",1:"pause",2:"shot",3:"hide",6:"shot",7:"ok",8:"center",9:"pause",12:"up",13:"down",14:"left",15:"right"};
+      const mapping=xr?(hand==="left"?{3:"center",5:"hide"}:{0:"ok",4:"ok",5:"pause"}):
+        {0:"ok",1:"pause",3:"hide",7:"ok",8:"center",9:"pause",12:"up",13:"down",14:"left",15:"right"};
       const pressed=pad.buttons.map(b=>b.pressed);
       current.set(id,pressed);
+      if(!xr||hand==="left"){
+        if(laserAim?.source===id)haptic=pad.hapticActuators?.[0]||pad.vibrationActuator;
+        laserPad(id,pressed,old,xr);
+      }
       for(const [k,v] of Object.entries(mapping)){
         const volume=["up","down"].includes(v);
         if(volume&&pressed[k]&&old[k]&&now<old.repeatAt)pressed.repeatAt=old.repeatAt;
@@ -335,6 +338,7 @@ async function runHorizon(preview){
     // A fresh Gamepad object may still describe the same held button.
     for(const pad of navigator.getGamepads?.()||[])if(pad?.mapping==="standard")readPad(pad,null,pad.index);
     for(const source of session?.inputSources||[])readPad(source.gamepad,source.handedness,source);
+    if(laserAim&&buttons.has(laserAim.source)&&!current.has(laserAim.source))laserAim=null;
     buttons=current;
     if(!direction)nav=0;
     else if(now>=nav){action(direction);nav=now+245}
@@ -343,7 +347,7 @@ async function runHorizon(preview){
   const listen=(type,fn)=>window.addEventListener(type,fn,{capture:true,signal:events.signal});
   listen("keydown",e=>{
     const command={KeyR:"center",KeyP:"pause",Escape:"pause",KeyC:"hide",Enter:"ok",
-      Space:"ok",KeyF:"shot"}[e.code]||(!active()&&!hidden&&menuKeys[e.code]);
+      Space:"ok"}[e.code]||(!active()&&!hidden&&menuKeys[e.code]);
     if(!command)return;
     e.preventDefault();e.stopImmediatePropagation();
     if(!e.repeat||((active()||hidden)&&["up","down"].includes(command)))action(command);
@@ -356,7 +360,8 @@ async function runHorizon(preview){
   });
   listen("mousedown",e=>{
     e.preventDefault();
-    action(e.button===1?"pause":e.button===2?(active()?"shot":"pause"):"ok");
+    if(e.button===2&&active())return;
+    action(e.button===1||e.button===2?"pause":"ok");
   });
   listen("click",e=>{
     if(e.isTrusted){e.preventDefault();e.stopImmediatePropagation()}

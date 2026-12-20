@@ -84,7 +84,7 @@
   "d0": "Amplia a raquete até 3 vezes. Até 45 s.",
   "d2": "Adiciona bolas até o limite escolhido.",
   "d3": "Prende 3 bolas, até 9 usos. Mire e solte uma por vez.",
-  "d4": "3 tiros, até 9. Quebra metal com um tiro.",
+  "d4": "3 tiros, até 9. Segure para mirar e solte para disparar. Quebra metal com um tiro.",
   "d5": "Salva uma bola por carga. Até 3, mantidas entre fases.",
   "d6": "Atravessa blocos e quebra metal com ricochete. +10 s, até 16 s.",
   "d7": "Uma vida extra, até 3.",
@@ -105,5 +105,8 @@
   "vrKeys": "X / LT / F Laser    •    Select / L3 / R Centralizar    •    Y / C Contemplar",
   "vrFail": "VR indisponível ({error}). Confira o Quest e o OpenXR e abra Solar Break VR.bat no Brave.",
   "renderFail": "Erro de renderização VR",
-  "timeout": "O visor não iniciou. Confira o registro do servidor."
+  "timeout": "O visor não iniciou. Confira o registro do servidor.",
+  "use": "uso",
+  "shot": "tiro",
+  "charge": "carga"
 }

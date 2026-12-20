@@ -201,26 +201,21 @@ function powerIcon(c,i,x,y){
   }
   c.restore();
 }
-function guide(x,y,a,color,width){
+function guide(x,y,a,color,width,laser=false){
   let dx=Math.sin(a),dy=-Math.cos(a);
   ctx.save();ctx.beginPath();ctx.moveTo(x,y);
-  // Test the ray against the same radius-expanded boxes as advance().
-  for(let segment=0;segment<2;segment++){
-    const wall=dx>0?(W-R-x)/dx:dx<0?(R-x)/dx:Infinity;
-    let distance=Math.min(wall,(topEdge+R-y)/dy);
-    for(const b of blocks){
-      if(!b.hp)continue;
-      const x1=b.x-R-x,x2=b.x+bw+R-x;
-      if(!dx&&(x1>0||x2<0))continue;
-      const near=Math.max(0,(b.y+bh+R-y)/dy,dx?Math.min(x1/dx,x2/dx):0);
-      const far=Math.min((b.y-R-y)/dy,dx?Math.max(x1/dx,x2/dx):Infinity);
-      if(near<=far)distance=Math.min(distance,near);
-    }
+  const r=laser?0:R;
+  for(let segment=0;segment<(laser?1:2);segment++){
+    const wall=dx>0?(W-r-x)/dx:dx<0?(r-x)/dx:Infinity;
+    const {distance}=rayHit(x,y,dx,dy,r,Math.min(wall,(topEdge+r-y)/dy));
     x+=dx*distance;y+=dy*distance;ctx.lineTo(x,y);
     if(distance!==wall)break;
     dx=-dx;
   }
   ctx.setLineDash([8,7]);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();ctx.restore();
+  if(laser){
+    box(x-5,y-5,10,10,"#ff274f",5,"#fff2ec");
+  }
 }
 function draw(time) {
   const home = state === "menu";
@@ -253,7 +248,7 @@ function draw(time) {
     box(d.x - 19, d.y - 13, 38, 26, "#101126", 12, colors[d.i]);
     powerIcon(ctx,d.i,d.x,d.y);
   }
-  for (const s of shots) box(s.x - 2, s.y, 4, 22, "#ff547a", 2);
+  for (const s of shots) line(ctx,s.x,s.y,s.x-22*s.dx,s.y-22*s.dy,"#ff547a",4);
   for (const p of particles) {
     ctx.globalAlpha = Math.min(1, p.t * 3);
     line(ctx, p.x, p.y, p.x + p.dx * 0.045, p.y + p.dy * 0.045, p.color, 3);
@@ -284,7 +279,8 @@ function draw(time) {
   }
   ctx.globalAlpha = 1;
   const next = nextLaunchBall();
-  if (next) {
+  if(laserAim)guide(paddle.x,base,laserAim.angle,"#ff354f",3,true);
+  else if (next) {
     // Draw the active guide last so crossings never hide the launch direction.
     for (const b of balls)
       if (b.held && b !== next) guide(b.x, b.y, b.angle, "#bfffff99", 2);
@@ -330,7 +326,8 @@ function draw(time) {
   let x = 18;
   timers.forEach((v, i) => {
     if (v) {
-      const suffix = ["s", "s", "", " "+t("uses")," "+t("shots")," "+t("charges"), "s"][i];
+      const units=v===1?["use","shot","charge"]:["uses","shots","charges"];
+      const suffix = i>=3&&i<=5 ? " "+t(units[i-3]) : i===2 ? "" : "s";
       const rank = i === 0 ? " " + ["","I","II","III"][expansionRank] : "";
       const text = names[i] + rank + "  " + Math.ceil(v) + suffix;
       label(text, x, 715, 15, colors[i], "left");

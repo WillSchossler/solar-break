@@ -9,6 +9,7 @@ const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const keys = new Set();
 const laserIntervalMs = 100;
 let nextLaserAt = 0;
+let laserAim = null;
 let state = "menu",
   infinite,
   seed,
@@ -104,6 +105,13 @@ function layout() {
         else if (reward < 0.70) block.drop = 6;
         else if (block.drop === 4 || block.drop === 6) block.drop = -1;
       }
+      // Thin the original rolls independently so seeds keep their layouts.
+      // Ordinary: 22% → 18%. Reinforced: piercing 45% → 25%, laser stays 25%.
+      if (block.drop >= 0) {
+        const reinforced = block.hp > 1 && block.hp < Infinity;
+        const keep = reinforced ? (block.drop === 6 ? 25/45 : 1) : 18/22;
+        if (randomFor([seed,level,block.x,block.y,"keep"].join("|"))() >= keep) block.drop = -1;
+      }
       if (["C","B","T"].includes(type))
         block.tint = ["#9673ff", "#648aff", "#31deff", "#43f5cf", "#72ee98"][
           j % 5
@@ -134,6 +142,7 @@ function resetLife() {
   timers = Array(8).fill(0);
   drops = [];
   shots = [];
+  laserAim = null;
   nextLaserAt = 0;
   particles = [];
   expansionRank = 0;
@@ -161,6 +170,7 @@ function prepare(test = false) {
 }
 let advanceAfter=0;
 function dialog(kind) {
+  laserAim = null;
   state = kind;
   keys.clear();
   view("overlay");
@@ -213,11 +223,26 @@ function launch() {
     beep(320);
   }
 }
-function fire() {
+function holdLaser(source) {
+  if (!laserAim && state === "play" && timers[4])
+    laserAim = { source, angle: 0 };
+}
+function releaseLaser(source) {
+  if (!laserAim || laserAim.source !== source) return;
+  const angle = laserAim.angle;
+  laserAim = null;
+  fire(angle);
+}
+function laserPad(id, buttons, old, xr=false) {
+  const held = list => xr ? list[0] || list[4] : list[2] || list[6];
+  if (held(buttons) && !held(old)) holdLaser(id);
+  if (!held(buttons) && held(old)) releaseLaser(id);
+}
+function fire(angle=0) {
   const now = performance.now();
   if (state === "play" && timers[4] && now >= nextLaserAt) {
     nextLaserAt = now + laserIntervalMs;
-    shots.push({ x: paddle.x, y: base });
+    shots.push({ x: paddle.x, y: base, dx: Math.sin(angle), dy: -Math.cos(angle) });
     timers[4]--;
     window.horizon?.pulse(.6);
     beep(1100, 90, 0.18, "sawtooth");
@@ -397,6 +422,10 @@ const maxAim=70*Math.PI/180;
 let padAxis=0,aimAxis=0;
 function aimBy(delta){
   if(!active()||!delta)return;
+  if(laserAim){
+    laserAim.angle=clamp(laserAim.angle+delta,-maxAim,maxAim);
+    return;
+  }
   const b=nextLaunchBall();
   if(!b)return;
   b.aimed=true;
@@ -404,6 +433,19 @@ function aimBy(delta){
 }
 function keyboardDirection(){
   return Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
+}
+// Shared by the guides and the laser's swept collision test.
+function rayHit(x,y,dx,dy,radius,limit){
+  let distance=limit, target=null;
+  for(const b of blocks){
+    if(!b.hp)continue;
+    const x1=b.x-radius-x,x2=b.x+bw+radius-x;
+    if(!dx&&(x1>0||x2<0))continue;
+    const near=Math.max(0,(b.y+bh+radius-y)/dy,dx?Math.min(x1/dx,x2/dx):0);
+    const far=Math.min((b.y-radius-y)/dy,dx?Math.max(x1/dx,x2/dx):Infinity);
+    if(near<=far&&near<=distance){distance=near;target=b}
+  }
+  return {distance,target};
 }
 function step(dt) {
   const direction=keyboardDirection() || (window.horizon ? horizon.axis : padAxis);
@@ -436,21 +478,15 @@ function step(dt) {
     }
   for (const b of balls) advance(b, dt);
   for (const shot of shots) {
-    shot.y -= 1100 * dt;
-    const target = blocks.find(
-      (b) =>
-        b.hp &&
-        shot.x >= b.x &&
-        shot.x <= b.x + bw &&
-        shot.y >= b.y &&
-        shot.y <= b.y + bh,
-    );
+    const {distance,target}=rayHit(shot.x,shot.y,shot.dx,shot.dy,0,1100*dt);
+    shot.x+=shot.dx*distance;
+    shot.y+=shot.dy*distance;
     if (target) {
       hit(target, null, true);
       shot.y = -1;
     }
   }
-  shots = shots.filter((s) => s.y > topEdge);
+  shots = shots.filter((s) => s.y > topEdge && s.x>=0 && s.x<=W);
   balls = balls.filter((b) => b.y < H + R);
   if (!remaining) {
     beep(350, level === 10 ? 2200 : 1200, 0.8);
@@ -500,8 +536,11 @@ canvas.onwheel=e=>{
 canvas.onpointerdown=e=>{
   if(window.horizon)return;
   if(e.button===0)launch();
-  if(e.button===2)fire();
 };
+window.addEventListener("mousedown",e=>{
+  if(e.button===2&&(window.horizon||e.target===canvas))holdLaser("mouse");
+});
+window.addEventListener("mouseup",e=>{if(e.button===2)releaseLaser("mouse")});
 const menuKeys={KeyW:"up",KeyS:"down",KeyA:"left",KeyD:"right"};
 window.addEventListener("keydown",e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||!e.code.startsWith("Arrow"))return;
@@ -526,7 +565,7 @@ window.onkeydown=e=>{
     e.preventDefault();
     if(!e.repeat)launch();
   }
-  if(e.code==="KeyF"&&!e.repeat)fire();
+  if(e.code==="KeyF"&&!e.repeat)holdLaser("keyboard");
 };
 const padStates=new Map();
 function navigate(direction){
@@ -550,11 +589,17 @@ function navigate(direction){
 }
 function classicPads(now){
   padAxis=aimAxis=0;
-  for(const pad of navigator.getGamepads?.()||[]){
+  const pads=navigator.getGamepads?.()||[];
+  for(const id of padStates.keys())if(!pads[id]){
+    padStates.delete(id);
+    if(laserAim?.source===id)laserAim=null;
+  }
+  for(const pad of pads){
     if(pad?.mapping!=="standard")continue;
     const old=padStates.get(pad.index)||[];
     const down=pad.buttons.map(b=>b.pressed);
     padStates.set(pad.index,down);
+    laserPad(pad.index,down,old);
     if(active()){
       if(Math.abs(pad.axes[0])>.16)padAxis=pad.axes[0];
       if(Math.abs(pad.axes[2])>.16)aimAxis=pad.axes[2];
@@ -566,7 +611,7 @@ function classicPads(now){
         if(!old.navAt||now>=old.navAt){navigate(dir);down.navAt=now+240}
       }
     }
-    for(const [k,command] of Object.entries({0:"ok",1:"pause",2:"shot",6:"shot",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"})){
+    for(const [k,command] of Object.entries({0:"ok",1:"pause",7:"ok",9:"pause",12:"up",13:"down",14:"left",15:"right"})){
       if(!down[k])continue;
       const repeating=old[k]&&["up","down"].includes(command);
       if(old[k]&&!repeating)continue;
@@ -576,13 +621,15 @@ function classicPads(now){
       else if(command==="pause")goBack();
       else if(active()){
         if(command==="ok")launch();
-        else if(command==="shot")fire();
-      }else if(command!=="shot")navigate(command);
+      }else navigate(command);
     }
   }
 }
-window.onkeyup = (e) => keys.delete(e.code);
-window.onblur = () => keys.clear();
+window.onkeyup = (e) => {
+  keys.delete(e.code);
+  if(e.code==="KeyF")releaseLaser("keyboard");
+};
+window.onblur = () => {keys.clear();laserAim=null};
 document.onvisibilitychange = () => {
   if (document.hidden && active()) dialog("pause");
 };

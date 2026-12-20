@@ -86,7 +86,7 @@ const catalogs = {
     "d0": "Widens the paddle up to 3 times. Up to 45 s.",
     "d2": "Adds balls up to the chosen limit.",
     "d3": "Catches 3 balls, up to 9 uses. Aim and release one at a time.",
-    "d4": "3 shots, up to 9. Breaks metal in one shot.",
+    "d4": "3 shots, up to 9. Hold to aim and release to fire. Breaks metal in one shot.",
     "d5": "Saves a ball per charge. Up to 3, kept between levels.",
     "d6": "Passes through bricks and bounces off metal, breaking it. +10 s, up to 16 s.",
     "d7": "One extra life, up to 3.",
@@ -107,7 +107,10 @@ const catalogs = {
     "vrKeys": "X / LT / F Laser    •    Select / L3 / R Recenter    •    Y / C View",
     "vrFail": "VR unavailable ({error}). Check Quest and OpenXR and open Solar Break VR.bat in Brave.",
     "renderFail": "VR rendering error",
-    "timeout": "Headset did not start. Check the server log."
+    "timeout": "Headset did not start. Check the server log.",
+    "use": "use",
+    "shot": "shot",
+    "charge": "charge"
   },
   "es": {
     "nativeName": "Español",
@@ -195,7 +198,7 @@ const catalogs = {
     "d0": "Amplía la pala hasta 3 veces. Hasta 45 s.",
     "d2": "Añade bolas hasta el límite elegido.",
     "d3": "Atrapa 3 bolas, hasta 9 usos. Apunta y suelta una a la vez.",
-    "d4": "3 tiros, hasta 9. Rompe metal de un tiro.",
+    "d4": "3 tiros, hasta 9. Mantén pulsado para apuntar y suelta para disparar. Rompe metal de un tiro.",
     "d5": "Salva una bola por carga. Hasta 3, se conservan entre niveles.",
     "d6": "Atraviesa bloques y rompe metal al rebotar. +10 s, hasta 16 s.",
     "d7": "Una vida extra, hasta 3.",
@@ -216,7 +219,10 @@ const catalogs = {
     "vrKeys": "X / LT / F Láser    •    Select / L3 / R Centrar    •    Y / C Contemplar",
     "vrFail": "RV no disponible ({error}). Comprueba Quest y OpenXR y abre Solar Break VR.bat en Brave.",
     "renderFail": "Error de renderizado de RV",
-    "timeout": "El visor no se inició. Revisa el registro del servidor."
+    "timeout": "El visor no se inició. Revisa el registro del servidor.",
+    "use": "uso",
+    "shot": "tiro",
+    "charge": "carga"
   },
   "pt-BR": {
     "nativeName": "Português (Brasil)",
@@ -304,7 +310,7 @@ const catalogs = {
     "d0": "Amplia a raquete até 3 vezes. Até 45 s.",
     "d2": "Adiciona bolas até o limite escolhido.",
     "d3": "Prende 3 bolas, até 9 usos. Mire e solte uma por vez.",
-    "d4": "3 tiros, até 9. Quebra metal com um tiro.",
+    "d4": "3 tiros, até 9. Segure para mirar e solte para disparar. Quebra metal com um tiro.",
     "d5": "Salva uma bola por carga. Até 3, mantidas entre fases.",
     "d6": "Atravessa blocos e quebra metal com ricochete. +10 s, até 16 s.",
     "d7": "Uma vida extra, até 3.",
@@ -325,6 +331,9 @@ const catalogs = {
     "vrKeys": "X / LT / F Laser    •    Select / L3 / R Centralizar    •    Y / C Contemplar",
     "vrFail": "VR indisponível ({error}). Confira o Quest e o OpenXR e abra Solar Break VR.bat no Brave.",
     "renderFail": "Erro de renderização VR",
-    "timeout": "O visor não iniciou. Confira o registro do servidor."
+    "timeout": "O visor não iniciou. Confira o registro do servidor.",
+    "use": "uso",
+    "shot": "tiro",
+    "charge": "carga"
   }
 };

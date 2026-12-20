@@ -84,7 +84,7 @@
   "d0": "Widens the paddle up to 3 times. Up to 45 s.",
   "d2": "Adds balls up to the chosen limit.",
   "d3": "Catches 3 balls, up to 9 uses. Aim and release one at a time.",
-  "d4": "3 shots, up to 9. Breaks metal in one shot.",
+  "d4": "3 shots, up to 9. Hold to aim and release to fire. Breaks metal in one shot.",
   "d5": "Saves a ball per charge. Up to 3, kept between levels.",
   "d6": "Passes through bricks and bounces off metal, breaking it. +10 s, up to 16 s.",
   "d7": "One extra life, up to 3.",
@@ -105,5 +105,8 @@
   "vrKeys": "X / LT / F Laser    •    Select / L3 / R Recenter    •    Y / C View",
   "vrFail": "VR unavailable ({error}). Check Quest and OpenXR and open Solar Break VR.bat in Brave.",
   "renderFail": "VR rendering error",
-  "timeout": "Headset did not start. Check the server log."
+  "timeout": "Headset did not start. Check the server log.",
+  "use": "use",
+  "shot": "shot",
+  "charge": "charge"
 }
